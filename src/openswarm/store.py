@@ -36,6 +36,7 @@ _FYI_RE = re.compile(r"(?<![A-Za-z0-9_])fyi\s*[:：]?\s*((?:@#?[A-Za-z][A-Za-z0-
 MAIN = "main"
 
 LIVE_STATES = ("starting", "working", "waiting")
+WAIT_BEAT = 10  # seconds between the marks a waiting coordinator leaves in state.json
 
 
 def home() -> Path:
@@ -89,6 +90,21 @@ def addressed_to(name: str, text: str, channels: Iterable[str] = (), everything:
         return True
     called = channel_mentions(text, fyi) - {MAIN}
     return bool(called) and (everything or bool(called & set(channels)))
+
+
+def coordinator_waiting(member: dict[str, Any], at: float | None = None) -> bool:
+    """Whether the coordinator is inside ``swarm_wait`` now, so a post can reach it. Its
+    wait renews ``waiting_beat`` every ``WAIT_BEAT`` seconds; an older mark is left by a
+    server that stopped."""
+    beat = member.get("waiting_beat")
+    return isinstance(beat, (int, float)) and (time.time() if at is None else at) - beat < 3 * WAIT_BEAT
+
+
+def unread_for_coordinator(member: dict[str, Any], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Posts that call on the coordinator and that it has not read yet."""
+    floor = member.get("last_read_seq", 0)
+    return [m for m in messages if m["seq"] > floor and m["agent"] != "coordinator"
+            and addressed_to("coordinator", m["text"], (), everything=True)]
 
 
 def channel_of(msg: dict[str, Any]) -> str:

@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import lessons, progress
 from .harnesses import labels
-from .store import Swarm, home, mentions
+from .store import LIVE_STATES, Swarm, coordinator_waiting, home, mentions, unread_for_coordinator
 
 BRIEF_LIMIT = 2000
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$")
@@ -66,6 +66,15 @@ def swarm_payload(swarm_id: str, since: int = 0) -> dict[str, Any]:
             activity = progress.current_activity(swarm.logs, name, member)
             if activity:
                 member["activity"] = activity
+    members = state.get("members") or {}
+    coord = members.get("coordinator")
+    live = any(m.get("role") == "worker" and m.get("state") in LIVE_STATES for m in members.values())
+    if isinstance(coord, dict) and live:
+        # posts for the coordinator that it has not read, and whether it is waiting to see them
+        unread = unread_for_coordinator(coord, swarm.messages(coord.get("last_read_seq", 0)))
+        state["coordinator_inbox"] = {"waiting": coordinator_waiting(coord),
+                                      "unread": [m["seq"] for m in unread],
+                                      "oldest": unread[0]["time"] if unread else None}
     messages = swarm.messages(since)
     for msg in messages:
         text = str(msg.get("text", ""))

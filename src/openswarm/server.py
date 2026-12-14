@@ -10,6 +10,7 @@ The same server runs in two modes:
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -25,8 +26,8 @@ from mcp.server.fastmcp import FastMCP
 from . import compat, lessons, prompts, watchdog, workspace
 from .harnesses import BACKENDS, default_backend, worker_access
 from .daemon import ensure_daemon
-from .store import (LIVE_STATES, MAIN, NAME_RE, RESERVED, Swarm, addressed_to, channel_mentions,
-                    channel_of, mentions, visible, wake_trigger)
+from .store import (LIVE_STATES, MAIN, NAME_RE, RESERVED, WAIT_BEAT, Swarm, addressed_to, channel_mentions,
+                    channel_of, mentions, unread_for_coordinator, visible, wake_trigger)
 
 WAIT_POLL = 0.5
 IDLE_CONFIRM_SECONDS = 2.0
@@ -115,9 +116,34 @@ def build_server() -> FastMCP:
         "to work with the other members; your first message has your brief and the rules.")
     mcp = FastMCP("openswarm", instructions=instructions, log_level="WARNING")
 
+    def tell_missed(tool):
+        """Add to a coordinator's tool result the posts for it that it has not read: they
+        arrived while it was not in swarm_wait, and nothing else would show them to it."""
+        @functools.wraps(tool)
+        def wrapper(*args, **kwargs):
+            result = tool(*args, **kwargs)
+            if session.is_worker or session.swarm is None:
+                return result
+            state = session.swarm.read_state()
+            me = session.me(state)
+            missed = unread_for_coordinator(me, session.swarm.messages(me.get("last_read_seq", 0)))
+            try:
+                data = json.loads(result)
+            except ValueError:
+                return result
+            if not missed or not isinstance(data, dict):
+                return result
+            nums = ", ".join(f"#{m['seq']}" for m in missed[:10]) + (", …" if len(missed) > 10 else "")
+            data["for_you"] = (f"{len(missed)} post{'s' if len(missed) > 1 else ''} for you that you have not "
+                               f"read ({nums}). Read them with read_board, act on them, then keep waiting "
+                               "with swarm_wait.")
+            return _json(data)
+        return wrapper
+
     # ---- board tools (everyone) ---------------------------------------------
 
     @mcp.tool()
+    @tell_missed
     def post_message(text: str, channel: str | None = None) -> str:
         """Post a message to the swarm's shared board. Start it with @name for each member who
         must act next (@coordinator, a worker, @all, or @#channel for everyone in a channel):
@@ -207,7 +233,8 @@ def build_server() -> FastMCP:
         post concerns you, and waiting costs nothing.
         Coordinator: this blocks until a post concerns you, every worker is idle (nobody
         is coming), or `timeout` seconds pass (default 600, or $OPENSWARM_WAIT_TIMEOUT); then
-        read and act. If your client cuts tool calls off sooner, pass a smaller timeout."""
+        read and act. If your client cuts tool calls off sooner, pass a smaller timeout. After
+        a [timeout], call it again: workers cannot reach you while you are not waiting."""
         swarm = session.require()
         if session.is_worker:
             return _park(swarm, since, mentions_only)
@@ -227,9 +254,18 @@ def build_server() -> FastMCP:
                 + ("@mentions you." if mentions_only else "arrives."))
 
     async def _coordinator_wait(swarm: Swarm, since: int, mentions_only: bool, timeout: int) -> str:
+        # Mark the coordinator as reachable while it waits; the board warns when it is not.
+        swarm.update_member(session.member, waiting_beat=time.time())
+        try:
+            return await _wait_loop(swarm, since, mentions_only, timeout)
+        finally:
+            swarm.update_member(session.member, waiting_beat=None)
+
+    async def _wait_loop(swarm: Swarm, since: int, mentions_only: bool, timeout: int) -> str:
         deadline = time.monotonic() + timeout
         idle_since: float | None = None
         last_ensure = 0.0
+        last_beat = time.monotonic()
         while True:
             state = swarm.read_state()
             msgs = swarm.messages(since)
@@ -258,12 +294,19 @@ def build_server() -> FastMCP:
                         note += "\n" + "\n".join(quiet)
                     return _deliver(swarm, msgs, note)
             if time.monotonic() >= deadline:
-                return _json({"status": f"[timeout] nothing for you yet; still working: {', '.join(busy)}. "
-                                        f"Call swarm_wait{{since: {since}}} again.",
+                who = f"{', '.join(busy)} {'is' if len(busy) == 1 else 'are'} still working" if busy else \
+                    "workers are still finishing"
+                return _json({"status": f"[timeout] nothing for you yet; {who} and will post to you. While you are "
+                                        "not in swarm_wait their posts cannot reach you: if you end your turn now, "
+                                        "you will not see them until the user writes to you again. Call "
+                                        f"swarm_wait{{since: {since}}} again now.",
                               **session.head_note(swarm)})
             if time.monotonic() - last_ensure > 10:
                 ensure_daemon(swarm)
                 last_ensure = time.monotonic()
+            if time.monotonic() - last_beat >= WAIT_BEAT:
+                swarm.update_member(session.member, waiting_beat=time.time())
+                last_beat = time.monotonic()
             await anyio.sleep(WAIT_POLL)
 
     def _deliver(swarm: Swarm, msgs: list[dict[str, Any]], status: str) -> str:
@@ -278,6 +321,7 @@ def build_server() -> FastMCP:
     # ---- swarm management --------------------------------------------------
 
     @mcp.tool()
+    @tell_missed
     def swarm(action: Literal["add", "status", "kill", "model", "models", "limits", "title", "channel",
                               "list", "resume", "guide", "lessons"],
               name: str | None = None, brief: str | None = None, backend: str | None = None,

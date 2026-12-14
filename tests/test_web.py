@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -77,6 +78,13 @@ def test_swarm_api(board, tmp_path):
     assert data["messages"][1]["mentions"] == ["coordinator"]
     assert {"seq", "agent", "text", "time", "mentions"} <= set(data["messages"][2])
     assert data["messages"][2]["fyi"] == ["parser"] and "fyi" not in data["messages"][1]
+    inbox = data["state"]["coordinator_inbox"]
+    assert inbox["unread"] == [2, 3] and not inbox["waiting"] and inbox["oldest"]
+    swarm.update_member("coordinator", last_read_seq=3, waiting_beat=time.time())
+    inbox = json.loads(fetch(f"{board}/api/swarm/{swarm.id}?since=3")[2])["state"]["coordinator_inbox"]
+    assert inbox == {"waiting": True, "unread": [], "oldest": None}
+    swarm.update_member("parser", state="killed")  # a finished swarm: nothing to warn about
+    assert "coordinator_inbox" not in json.loads(fetch(f"{board}/api/swarm/{swarm.id}")[2])["state"]
 
     status, _, body = fetch(f"{board}/api/swarm/{swarm.id}?since=2")
     assert status == 200 and [m["seq"] for m in json.loads(body)["messages"]] == [3]

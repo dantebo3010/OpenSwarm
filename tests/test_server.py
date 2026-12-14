@@ -232,3 +232,43 @@ def test_lessons_carry_from_one_swarm_to_the_next(env, monkeypatch):
     with pytest.raises(Exception, match="under"):
         asyncio.run(nxt.call_tool("swarm", {"action": "lessons", "text": "x" * (lessons.LIMIT + 1)}))
     assert lessons.read().strip() == "- merged into one lesson"
+
+
+def test_coordinator_wait_marks_itself_reachable_and_says_why_to_wait_again(env, monkeypatch):
+    coord = server_mod.build_server()
+    out = call(coord, "swarm", action="add", title="test swarm", name="w", brief="x")
+    swarm = Swarm.find(out["swarm_id"])
+    swarm.update_member("w", state="working")
+    marks = []
+    original = Swarm.update_member
+
+    def spy(self, name, **fields):
+        if name == "coordinator" and "waiting_beat" in fields:
+            marks.append(fields["waiting_beat"])
+        original(self, name, **fields)
+
+    monkeypatch.setattr(Swarm, "update_member", spy)
+    out = call(coord, "swarm_wait", since=1, timeout=5)
+    assert out["status"].startswith("[timeout]") and "w is still working" in out["status"]
+    assert "cannot reach you" in out["status"] and "swarm_wait{since: 1} again now" in out["status"]
+    assert isinstance(marks[0], float) and marks[-1] is None
+    assert swarm.read_state()["members"]["coordinator"]["waiting_beat"] is None
+
+
+def test_coordinator_hears_of_posts_it_missed(env, monkeypatch):
+    coord = server_mod.build_server()
+    out = call(coord, "swarm", action="add", title="test swarm", name="w", brief="x")
+    swarm = Swarm.find(out["swarm_id"])
+    assert "for_you" not in call(coord, "swarm", action="status")
+    worker = as_worker(monkeypatch, swarm, "w")
+    seq = call(worker, "post_message", text="@coordinator [done] built it")["seq"]
+    call(worker, "post_message", text="fyi @coordinator also tidied the docs")  # informs only
+    assert "for_you" not in call(worker, "swarm", action="status")  # workers are woken instead
+
+    monkeypatch.delenv("OPENSWARM_DIR")
+    monkeypatch.delenv("OPENSWARM_MEMBER")
+    out = call(coord, "swarm", action="status")
+    assert out["for_you"].startswith(f"1 post for you that you have not read (#{seq})")
+    assert f"#{seq}" in call(coord, "post_message", text="@w thanks")["for_you"]
+    call(coord, "read_board")
+    assert "for_you" not in call(coord, "swarm", action="status")

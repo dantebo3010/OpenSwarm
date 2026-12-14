@@ -119,6 +119,12 @@ A worker only wakes when a post mentions it. If a worker finished without mentio
 anyone, the coordinator's `swarm_wait` returns `[idle]`: read the board and hand out
 the next step by name.
 
+### The board says the coordinator is not waiting for posts
+
+The coordinator ended its turn, often after a `[timeout]`, while workers were still
+working. It lives in your own chat, so nothing can wake it: tell it to go on there. Its
+next `post_message` or `swarm` call lists the posts it missed.
+
 ### The coordinator's tool call times out
 
 Raise your client's MCP tool timeout to 15 minutes (see [INSTALL.md](../INSTALL.md)),

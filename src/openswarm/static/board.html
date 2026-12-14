@@ -167,6 +167,10 @@ h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spa
 
 .content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; padding: 0 36px 24px; }
 .feed-wrap { position: relative; min-height: 0; display: flex; flex-direction: column; }
+.inbox { flex: none; display: flex; align-items: flex-start; gap: 10px; margin: 0 2px 10px; padding: 10px 14px; border-radius: 12px; background: var(--orange-soft); color: var(--orange-text); font-size: 13.5px; line-height: 1.5; }
+.inbox svg { flex: none; margin-top: 2px; }
+.inbox b { font-weight: 650; }
+.inbox a.ref { color: inherit; text-decoration: underline; }
 .feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 24px; }
 .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 2px 2px 24px; }
 
@@ -483,6 +487,7 @@ details.brief summary::-webkit-details-marker { display: none; }
 
   <main class="content">
     <section class="feed-wrap">
+      <div class="inbox" id="inbox" role="status" hidden></div>
       <div class="feed" id="feed" aria-live="polite"></div>
       <button id="newbtn" hidden></button>
     </section>
@@ -545,6 +550,9 @@ details.brief summary::-webkit-details-marker { display: none; }
   const I18N = {
     en: {
       swarms: "Swarms", appearance: "Appearance", language: "Language", auto: "Match system", light: "Light", dark: "Dark",
+      inboxTitle: "The coordinator is not waiting for posts.",
+      inboxBody: (n, ago) => `${n} post${n === 1 ? "" : "s"} for it unread, the first ${ago}. If it has stopped, tell it to go on in your chat with it.`,
+      minutesAgo: (m) => `${m} min ago`, hoursAgo: (h) => `${h} h ago`,
       lessons: "Lessons", lessonsTitle: "Coordinator's lessons", lessonsSub: "Learned in earlier swarms, read at the start of each new one",
       lessonsEmpty: "No lessons yet", lessonsEmptyBody: "The coordinator writes them when a swarm ends or when you correct it. You can also write them here.",
       edit: "Edit", save: "Save", cancel: "Cancel", saved: "Saved. Earlier versions are kept.", chars: (n, m) => `${n} / ${m} characters`,
@@ -581,6 +589,9 @@ details.brief summary::-webkit-details-marker { display: none; }
     },
     zh: {
       swarms: "所有 Swarm", appearance: "外观", language: "语言", auto: "跟随系统", light: "浅色", dark: "深色",
+      inboxTitle: "协调者没有在等待消息。",
+      inboxBody: (n, ago) => `有 ${n} 条 @ 它的消息还没读，最早一条在${ago}。如果它已经停下，去和它的对话里让它继续。`,
+      minutesAgo: (m) => ` ${m} 分钟前`, hoursAgo: (h) => ` ${h} 小时前`,
       lessons: "经验", lessonsTitle: "协调者的经验", lessonsSub: "从以往的 swarm 中总结，每次开新 swarm 时先读",
       lessonsEmpty: "还没有经验", lessonsEmptyBody: "swarm 结束或你纠正 coordinator 时，它会记下来。你也可以在这里直接写。",
       edit: "编辑", save: "保存", cancel: "取消", saved: "已保存，之前的版本会保留。", chars: (n, m) => `${n} / ${m} 字符`,
@@ -854,6 +865,7 @@ details.brief summary::-webkit-details-marker { display: none; }
   }
 
   function selectSwarm(id) {
+    $("inbox").hidden = true;
     if (SH.name) closeSheet();
     S.gen++;
     S.id = id;
@@ -925,7 +937,28 @@ details.brief summary::-webkit-details-marker { display: none; }
     bits.push(t("members", Object.keys(st.members || {}).length));
     $("sub").textContent = bits.join(" · ");
     $("team-panel").hidden = false;
+    renderInbox(st);
   }
+
+  // The coordinator lives in the user's own chat: while it is not in swarm_wait, posts
+  // for it wait unread. Say so once they have waited a while.
+  const INBOX_GRACE_MS = 120000;
+  function renderInbox(st) {
+    const box = $("inbox"), inbox = st.coordinator_inbox;
+    const first = inbox && parseTime(inbox.oldest);
+    const age = first ? Date.now() - first.getTime() : 0;
+    if (!inbox || inbox.waiting || !inbox.unread.length || age < INBOX_GRACE_MS) { box.hidden = true; return; }
+    const mins = Math.floor(age / 60000);
+    const ago = mins < 120 ? t("minutesAgo", mins) : t("hoursAgo", Math.floor(mins / 60));
+    const refs = inbox.unread.slice(0, 6).map((n) => `<a class="ref" href="#" data-seq="${n}">#${n}</a>`).join(" ");
+    box.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.6v4M8 11.2v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>` +
+      `<div><b>${esc(t("inboxTitle"))}</b> ${esc(t("inboxBody", inbox.unread.length, ago))} ${refs}</div>`;
+    box.hidden = false;
+  }
+  $("inbox").addEventListener("click", (ev) => {
+    const a = ev.target.closest("a[data-seq]");
+    if (a) { ev.preventDefault(); jump(a.dataset.seq); }
+  });
 
   // ---- feed ----------------------------------------------------------------
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;

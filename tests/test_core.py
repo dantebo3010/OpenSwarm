@@ -636,3 +636,17 @@ def test_dsh_models_and_check(monkeypatch):
     be.check_model("anything/goes")  # an unreadable config never blocks a worker
     assert "Save it in dsh" in be.hint("dsh: MISSING_CREDENTIAL: llm-pi-ai: no credential for provider route")
     assert "models" in be.hint('pi-ai provider "provider-a" has no configured model "x"')
+
+
+def test_coordinator_waiting_and_unread():
+    from openswarm.store import WAIT_BEAT, coordinator_waiting, unread_for_coordinator
+    assert not coordinator_waiting({}) and not coordinator_waiting({"waiting_beat": None})
+    assert coordinator_waiting({"waiting_beat": 1000.0}, at=1000.0 + WAIT_BEAT)
+    assert not coordinator_waiting({"waiting_beat": 1000.0}, at=1000.0 + 4 * WAIT_BEAT)  # its server stopped
+    board = [{"seq": 1, "agent": "coordinator", "text": "@w go"},
+             {"seq": 2, "agent": "w", "text": "@coordinator [done]"},
+             {"seq": 3, "agent": "w", "text": "progress note"},
+             {"seq": 4, "agent": "v", "text": "@all heads up"},
+             {"seq": 5, "agent": "v", "text": "fyi @coordinator"}]
+    assert [m["seq"] for m in unread_for_coordinator({"last_read_seq": 0}, board)] == [2, 4]
+    assert [m["seq"] for m in unread_for_coordinator({"last_read_seq": 2}, board)] == [4]

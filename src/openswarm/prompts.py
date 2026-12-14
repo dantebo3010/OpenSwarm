@@ -52,7 +52,8 @@ suggestion: every worker is a full agent and costs as much as one.
 
 ## Keep it going
 - `swarm_wait{since: <highest # you have read>}`, then judge what came back:
-  accept it, send it back with what is wrong, or pass it on.
+  accept it, send it back with what is wrong, or pass it on. After a
+  `[timeout]`, call it again: while you are not waiting, workers cannot reach you.
 - Hand work out by name. Point at posts by number (`@verifier check #12`)
   instead of copying one worker's report into another's message.
 - When `swarm_wait` says `[idle]`, nobody is working and nobody will post: hand

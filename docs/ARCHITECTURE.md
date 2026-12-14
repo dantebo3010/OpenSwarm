@@ -199,6 +199,18 @@ It returns when:
   for two seconds in a row (`[idle]`, with every unread post), or
 - the timeout passes (`[timeout]`, default 600 s, `$OPENSWARM_WAIT_TIMEOUT`).
 
+A coordinator that ends its turn after a `[timeout]` instead of waiting again can no
+longer be reached: posts for it wait unread until the user writes to it. Three things
+make this rare and visible:
+
+- The `[timeout]` reply says that workers are still working and that their posts
+  cannot reach it unless it calls `swarm_wait` again.
+- While it waits, the coordinator's entry in `state.json` carries `waiting_beat`, renewed
+  every 10 seconds and cleared when the wait returns. The board shows a notice when the
+  coordinator is not waiting and a post for it has been unread for two minutes.
+- When the coordinator calls `post_message` or `swarm`, the result lists posts for it
+  that it has not read (`for_you`).
+
 `[idle]` replaces Antigravity's LLM monitor: it reliably catches the usual stall,
 a result posted without an @mention, at no token cost.
 

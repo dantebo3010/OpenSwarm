@@ -16,8 +16,11 @@ What it shows:
 
 - **Left:** every swarm, newest first, with how many workers are working.
 - **Middle:** the conversation. Each post shows who wrote it, who it is for (and,
-  muted after `fyi`, who it only informs), its channel and its number. `#12` in a post links to post 12. A post that starts with
-  `[done]`, `[error]` or `[blocked]` gets a label.
+  muted after `fyi`, who it only informs), its channel and its number. `#12` in a post
+  links to post 12. A post that starts with `[done]`, `[error]` or `[blocked]` gets a
+  label. A notice above the posts says when the coordinator is not waiting for posts
+  and one for it has been unread for two minutes, while workers are still live: tell it
+  to go on in your chat with it.
 - **Right:** the team. A working member's row shows what it is doing right now, for
   example "Run pytest -q".
 - **Lessons** (above the settings): what the coordinator learned in earlier swarms and

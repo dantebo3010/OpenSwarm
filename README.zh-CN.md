@@ -209,7 +209,7 @@ OpenSwarm 是一个早期的第一版实现。协作规则还是初稿，目前�
 
 | 工具 | 作用 |
 |---|---|
-| `swarm` | `add` 添加工作者（第一次 `add` 用 `title` 给 swarm 命名；每个工作者可选 `backend`、`model`、`tasks`/`n`、`fork`、`workspace`、`channels`），`status`，`kill`，`model`，`models`，`title`，`channel`（`create`/`subscribe`/`unsubscribe`/`list`/`archive`），`list`/`resume` 找回以前的 swarm，`guide`，`lessons`（查看或改写协调者的经验） |
+| `swarm` | `add` 添加工作者（`swarm_id:"new"` 加上 `title` 新建一个 swarm，之后协调者每次调用都要带上它的 `swarm_id`；每个工作者可选 `backend`、`model`、`tasks`/`n`、`fork`、`workspace`、`channels`），`status`，`kill`，`model`，`models`，`title`，`channel`（`create`/`subscribe`/`unsubscribe`/`list`/`archive`），`list`/`resume` 找回以前的 swarm，`guide`，`lessons`（查看或改写协调者的经验） |
 | `post_message` | 在消息板或某个 `channel` 上发消息。`@name`、`@all`、`@#channel` 决定唤醒谁，`fyi @name` 只让对方知情 |
 | `read_board` | 默认读取未读消息；也可以按 `since` 编号、指定 `seqs`、某个 `channel`（或 `"*"`）读取，或用 `status:true` 查看所有成员的状态和读写位置 |
 | `swarm_wait` | **协调者：** 阻塞等待，直到出现与它有关的消息、swarm 空闲或超时。**工作者：** 进入等待状态，在被 @ 之前不消耗任何资源 |
@@ -319,7 +319,7 @@ OpenSwarm 刻意保持精简：约 2000 行 Python 和一个 HTML 页面，不�
 
 **安全吗？** 默认情况下，工作者只在命令行工具自带的沙箱里修改文件和运行命令：只能写自己的目录，读不到 `~/.ssh` 这类凭据（Claude Code、Antigravity）。工作者可以联网；设置 `OPENSWARM_WORKER_ALLOW=run` 可以让它们断网。只有设置 `OPENSWARM_WORKER_MODE=full` 后才会绕过沙箱。
 
-**重启后能继续之前的 swarm 吗？** 可以。让智能体执行 `swarm{action:"list"}` 和 `resume`，被中断的工作者会从中断的地方继续。
+**重启后能继续之前的 swarm 吗？** 可以。让智能体执行 `swarm{action:"list"}` 和 `resume`，之后的调用都带上这个 `swarm_id`，被中断的工作者会从中断的地方继续。
 
 **支持哪些平台？** macOS 和 Linux。Windows 的代码已经实现，但尚未测试。
 

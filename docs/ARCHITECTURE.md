@@ -163,8 +163,8 @@ A worker's entry in `members`:
 
 ### A worker's life
 
-1. **`swarm add`** writes the member with `state: starting` and posts its brief. The
-   first `add` also creates the swarm, named by its `title`.
+1. **`swarm add`** writes the member with `state: starting` and posts its brief. An
+   `add` with `swarm_id: "new"` also creates the swarm, named by its `title`.
 2. The **daemon** sees `starting` and runs the first turn. The prompt is
    `WORKER_RULES` plus the brief. The CLI gets the OpenSwarm MCP server bound to
    this worker.
@@ -213,6 +213,15 @@ make this rare and visible:
 
 `[idle]` replaces Antigravity's LLM monitor: it reliably catches the usual stall,
 a result posted without an @mention, at no token cost.
+
+### One server, several coordinators
+
+A worker's server is started for that worker and belongs to its swarm. A
+coordinator's server belongs to whichever harness started it, and some harnesses
+start one MCP server for all their chats. So the coordinator's server remembers no
+swarm: its `post_message`, `read_board` and `swarm_wait` require `swarm_id`, and so
+does every `swarm` action that acts on a swarm. Every result names the swarm it acted
+on. Two chats leading two swarms through one server cannot act on each other's swarm.
 
 ### The user on the board
 

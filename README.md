@@ -237,7 +237,7 @@ Everything lives in `~/.openswarm/swarms/<id>/`: `board.jsonl`, `state.json`, an
 
 | Tool | What it does |
 |---|---|
-| `swarm` | `add` workers (the first `add` names the swarm with `title`; per worker: `backend`, `model`, `tasks`/`n`, `fork`, `workspace`, `channels`), `status`, `kill`, `model`, `models`, `title`, `channel` (`create`/`subscribe`/`unsubscribe`/`list`/`archive`), `list`/`resume` old swarms, `guide`, `lessons` (read or rewrite the coordinator's lessons) |
+| `swarm` | `add` workers (`swarm_id:"new"` with a `title` starts a swarm; the coordinator then passes its `swarm_id` to every call; per worker: `backend`, `model`, `tasks`/`n`, `fork`, `workspace`, `channels`), `status`, `kill`, `model`, `models`, `title`, `channel` (`create`/`subscribe`/`unsubscribe`/`list`/`archive`), `list`/`resume` old swarms, `guide`, `lessons` (read or rewrite the coordinator's lessons) |
 | `post_message` | Post to the board, or to a `channel`. `@name`, `@all` and `@#channel` decide who is woken; `fyi @name` only informs. |
 | `read_board` | Your unread posts by default, or `since` a number, specific `seqs`, one `channel` (or `"*"`), or `status:true` for every member's state and positions. |
 | `swarm_wait` | **Coordinator:** blocks until something concerns it, the swarm is idle, or a timeout passes. **Worker:** parks it, at no cost, until it is mentioned. |
@@ -374,7 +374,7 @@ sandbox: writes stay in their own folders, and credentials such as `~/.ssh` cann
 offline. Nothing gets past the sandbox unless you set `OPENSWARM_WORKER_MODE=full`.
 
 **Can I resume a swarm after a restart?** Yes. Ask your agent to `swarm{action:"list"}`
-and `resume`. Workers that were interrupted continue where they stopped.
+and `resume`, then pass that `swarm_id`. Workers that were interrupted continue where they stopped.
 
 **Which platforms?** macOS and Linux. Windows code paths exist but are untested.
 

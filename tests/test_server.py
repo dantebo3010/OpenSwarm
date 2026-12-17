@@ -24,20 +24,34 @@ def env(tmp_path, monkeypatch):
     return tmp_path
 
 
+SWARMLESS = ("list", "models", "guide", "lessons")
+
+
 def call(mcp, tool, **args):
+    """Call a tool. For a coordinator's server, name the swarm the way a coordinator does:
+    "new" for an add with a title, then the id that add returned."""
+    if not getattr(mcp, "is_worker", False) and "swarm_id" not in args and args.get("action") not in SWARMLESS:
+        new = tool == "swarm" and args.get("action") == "add" and "title" in args and not getattr(mcp, "swarm_id", None)
+        if new or getattr(mcp, "swarm_id", None):
+            args["swarm_id"] = "new" if new else mcp.swarm_id
     result = asyncio.run(mcp.call_tool(tool, args))
     blocks = result[0] if isinstance(result, tuple) else result
     text = blocks[0].text
     try:
-        return json.loads(text)
+        data = json.loads(text)
     except ValueError:
         return text
+    if isinstance(data, dict) and tool == "swarm" and args.get("swarm_id") == "new":
+        mcp.swarm_id = data["swarm_id"]
+    return data
 
 
 def as_worker(monkeypatch, swarm, name):
     monkeypatch.setenv("OPENSWARM_DIR", str(swarm.dir))
     monkeypatch.setenv("OPENSWARM_MEMBER", name)
-    return server_mod.build_server()
+    mcp = server_mod.build_server()
+    mcp.is_worker = True
+    return mcp
 
 
 def test_batch_add_kill_group_and_model(env):
@@ -164,15 +178,15 @@ def test_coordinator_wait_reports_idle(env, monkeypatch):
     assert "w ended its last turn without posting; it said: I don't have access" in out["status"]
 
 
-def test_first_add_needs_a_title(env):
+def test_a_new_swarm_needs_a_title(env):
     coord = server_mod.build_server()
     with pytest.raises(Exception, match="title"):
-        asyncio.run(coord.call_tool("swarm", {"action": "add", "name": "w", "brief": "x"}))
-    assert call(coord, "swarm", action="title", title="trend survey")["status"] == "titled"
-    out = call(coord, "swarm", action="add", name="w", brief="x")
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "swarm_id": "new", "name": "w", "brief": "x"}))
+    out = call(coord, "swarm", action="add", title="trend survey", name="w", brief="x")
     assert Swarm.find(out["swarm_id"]).read_state()["title"] == "trend survey"
     call(coord, "swarm", action="add", name="v", brief="y", title="renamed")
     assert Swarm.find(out["swarm_id"]).read_state()["title"] == "renamed"
+    assert call(coord, "swarm", action="title", title="final")["title"] == "final"
 
 
 def test_string_arguments_are_accepted():
@@ -250,7 +264,7 @@ def test_coordinator_wait_marks_itself_reachable_and_says_why_to_wait_again(env,
     monkeypatch.setattr(Swarm, "update_member", spy)
     out = call(coord, "swarm_wait", since=1, timeout=5)
     assert out["status"].startswith("[timeout]") and "w is still working" in out["status"]
-    assert "cannot reach you" in out["status"] and "swarm_wait{since: 1} again now" in out["status"]
+    assert "cannot reach you" in out["status"] and f'swarm_wait{{swarm_id: "{swarm.id}", since: 1}} again now' in out["status"]
     assert isinstance(marks[0], float) and marks[-1] is None
     assert swarm.read_state()["members"]["coordinator"]["waiting_beat"] is None
 
@@ -285,7 +299,7 @@ def test_user_posts_wake_members_and_posts_to_user_wake_no_one(env, monkeypatch)
     for n in ("w", "v"):
         swarm.update_member(n, state="waiting")
     with pytest.raises(Exception, match="user"):
-        asyncio.run(coord.call_tool("swarm", {"action": "add", "name": "user", "brief": "x"}))
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "swarm_id": swarm.id, "name": "user", "brief": "x"}))
 
     sent = user.post(swarm, "@w please also cover the empty case. fyi @coordinator")
     assert sent["wakes"] == ["w"] and sent["fyi"] == ["coordinator"] and started == [swarm.id]
@@ -312,3 +326,49 @@ def test_user_posts_wake_members_and_posts_to_user_wake_no_one(env, monkeypatch)
                             swarm.messages(head - 1)) is None
     out = call(worker, "post_message", text="@coordinator [done] fyi @user")
     assert out["wakes"] == ["coordinator"] and "user" in out
+
+
+def test_coordinator_names_its_swarm_on_every_call(env):
+    coord = server_mod.build_server()
+    for tool, args in [("post_message", {"text": "@w hi"}), ("read_board", {}), ("swarm_wait", {"since": 0})]:
+        with pytest.raises(Exception, match="swarm_id"):
+            asyncio.run(coord.call_tool(tool, args))
+    with pytest.raises(Exception, match="swarm_id"):
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "title": "t", "name": "w", "brief": "x"}))
+    out = call(coord, "swarm", action="add", title="first", name="w", brief="x")
+    for action in ("status", "kill", "title", "add"):
+        with pytest.raises(Exception, match="swarm_id"):
+            asyncio.run(coord.call_tool("swarm", {"action": action, "name": "w", "title": "t", "brief": "x"}))
+    assert call(coord, "swarm", action="list")["swarms"][0]["id"] == out["swarm_id"]  # needs no swarm
+    with pytest.raises(Exception, match="no swarm"):
+        asyncio.run(coord.call_tool("swarm", {"action": "status", "swarm_id": "nope"}))
+
+
+def test_two_coordinators_on_one_server_do_not_cross(env):
+    """Some harnesses start one MCP server for all their chats: two coordinators then share it."""
+    server = server_mod.build_server()
+    a = call(server, "swarm", action="add", swarm_id="new", title="first", name="agy", brief="x")["swarm_id"]
+    b = call(server, "swarm", action="add", swarm_id="new", title="second", name="agy", brief="y")["swarm_id"]
+    assert a != b
+    out = call(server, "swarm", action="kill", swarm_id=a, name="agy")
+    assert out["swarm_id"] == a and out["title"] == "first" and out["names"] == ["agy"]
+    assert Swarm.find(a).read_state()["members"]["agy"]["state"] == "killed"
+    assert Swarm.find(b).read_state()["members"]["agy"]["state"] != "killed"
+    call(server, "swarm", action="title", swarm_id=a, title="renamed")
+    assert Swarm.find(b).read_state()["title"] == "second"
+    posted = call(server, "post_message", swarm_id=b, text="@agy go on")
+    assert posted["swarm_id"] == b and Swarm.find(a).read_state()["head"] == 1
+    with pytest.raises(Exception, match="already taken"):  # names stay taken, killed or not
+        asyncio.run(server.call_tool("swarm", {"action": "add", "swarm_id": a, "name": "agy", "brief": "z"}))
+    out = call(server, "swarm_wait", swarm_id=a, since=1, timeout=5)
+    assert out["swarm_id"] == a and out["status"].startswith("[idle]")
+
+
+def test_a_worker_stays_in_its_own_swarm(env, monkeypatch):
+    coord = server_mod.build_server()
+    first = call(coord, "swarm", action="add", title="first", name="w", brief="x")["swarm_id"]
+    other = call(coord, "swarm", action="add", swarm_id="new", title="second", name="v", brief="y")["swarm_id"]
+    worker = as_worker(monkeypatch, Swarm.find(first), "w")
+    with pytest.raises(Exception, match="own swarm"):
+        asyncio.run(worker.call_tool("swarm", {"action": "status", "swarm_id": other}))
+    assert call(worker, "swarm", action="status")["swarm_id"] == first

@@ -39,9 +39,9 @@ went through 9 turns without a failure, including one round of review feedback.
 The briefs are in [playbook.md](playbook.md#briefs-that-worked).
 
 ```text
-swarm{action:"add", title:"unitkit", name:"weights", backend:"codex", workspace:"worktree", brief:"..."}
-swarm{action:"add", name:"volumes", backend:"dsh", model:"<provider>/<model>", workspace:"worktree", brief:"..."}
-swarm{action:"add", name:"lengths", backend:"agy", workspace:"worktree", brief:"..."}
+swarm{action:"add", swarm_id:"new", title:"unitkit", name:"weights", backend:"codex", workspace:"worktree", brief:"..."}
+swarm{action:"add", swarm_id:"<id>", name:"volumes", backend:"dsh", model:"<provider>/<model>", workspace:"worktree", brief:"..."}
+swarm{action:"add", swarm_id:"<id>", name:"lengths", backend:"agy", workspace:"worktree", brief:"..."}
 swarm{action:"add", name:"reviewer", backend:"claude", model:"sonnet", brief:"..."}
 ```
 

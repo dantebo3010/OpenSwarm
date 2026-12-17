@@ -30,8 +30,10 @@ else:
 USER = "user"  # the person running the swarm, posting from the board or the command line
 RESERVED = {"all", "coordinator", "openswarm", USER}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-_MENTION_RE = re.compile(r"(?<![\w@#/.-])@([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
-_CHANNEL_MENTION_RE = re.compile(r"(?<![\w@#/.-])@#([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
+# Not after an ASCII letter or digit ("a@b.com" is an address), but right after any other
+# text: "太长了@neon" calls neon.
+_MENTION_RE = re.compile(r"(?<![A-Za-z0-9_@#/.-])@([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
+_CHANNEL_MENTION_RE = re.compile(r"(?<![A-Za-z0-9_@#/.-])@#([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
 # ``fyi @a @b``: the mentions right after "fyi" only keep those members informed.
 _FYI_RE = re.compile(r"(?<![A-Za-z0-9_])fyi\s*[:：]?\s*((?:@#?[A-Za-z][A-Za-z0-9_-]*[\s,，、/;；]*)+)", re.I)
 MAIN = "main"

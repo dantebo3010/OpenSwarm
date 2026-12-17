@@ -24,13 +24,19 @@ suggestion: every worker is a full agent and costs as much as one.
 - `swarm_wait` - block until a post that concerns you arrives, the swarm goes idle,
   or the timeout passes.
 
+Every call names its swarm with `swarm_id` (all `swarm` actions but `list`,
+`models`, `guide` and `lessons`). This server may serve other conversations
+leading other swarms at the same time, so it never assumes which swarm you mean.
+
 ## Start it
 1. Split the task into pieces that do not touch the same files. One worker per
    file, module, question or target. Decide who owns what before anyone starts.
    Two writers in one file is the failure to design out. Keep the swarm lean:
    only as many workers as there are pieces that can really move in parallel.
-2. Name the swarm in your first `add`: `title:"parser rewrite"` (a few words the
-   user will recognize). Rename it later with `swarm{action:"title"}`.
+2. Start the swarm with your first `add`: `swarm_id:"new"` and
+   `title:"parser rewrite"` (a few words the user will recognize). It returns the
+   swarm's id; pass it as `swarm_id` from then on. Rename the swarm later with
+   `swarm{action:"title"}`.
 3. Add one worker per piece with a role name (`parser`, `docs`, `verifier`),
    never `agent-1`. Names are lowercase; `all`, `coordinator` and `openswarm`
    are reserved. For many copies of one role pass `tasks` (one slice each) or
@@ -53,7 +59,7 @@ suggestion: every worker is a full agent and costs as much as one.
    the `add` or `status` result, exactly as returned.
 
 ## Keep it going
-- `swarm_wait{since: <highest # you have read>}`, then judge what came back:
+- `swarm_wait{swarm_id, since: <highest # you have read>}`, then judge what came back:
   accept it, send it back with what is wrong, or pass it on. After a
   `[timeout]`, call it again: while you are not waiting, workers cannot reach you.
 - Hand work out by name. Point at posts by number (`@verifier check #12`)

@@ -110,8 +110,8 @@ own folders) and search and read the web (`OPENSWARM_WORKER_ALLOW=web,run`, see
   raise its limits if it is working. Better still, brief it to start long jobs in the
   background with a log and check back.
 
-- **Name the swarm** in the first `add` (`title:"..."`). The board lists swarms by title;
-  an unnamed one is hard to find later.
+- **Name the swarm** in the first `add` (`swarm_id:"new"`, `title:"..."`). The board lists
+  swarms by title; an unnamed one is hard to find later.
 - **Wait, then judge.** `swarm_wait` returns when a post concerns the coordinator or
   when nobody is working (`[idle]`). An `[idle]` means a worker finished without telling
   anyone what to do next: read the board and hand out the next step. A worker that ended
@@ -151,7 +151,7 @@ belongs in that project's own notes, such as its `AGENTS.md`.
 ## Resuming
 
 Swarms survive restarts. Ask the coordinator to `swarm{action:"list"}` and
-`swarm{action:"resume", swarm_id}`. Workers whose turn was cut off continue where they
+`swarm{action:"resume", swarm_id}`, then go on passing that `swarm_id`. Workers whose turn was cut off continue where they
 stopped. A worker that was waiting stays waiting until someone mentions it.
 
 ## Share what worked

@@ -20,6 +20,8 @@ def home(tmp_path, monkeypatch):
 
 def test_mentions_and_addressing():
     assert mentions("@parser fix #3, cc @all. mail a@b.com") == {"parser", "all"}
+    assert mentions("我认为你这版的摘要太长了@neon") == {"neon"} and mentions("（@neon）看一下") == {"neon"}
+    assert mentions("a@b.com x_@y 1@z") == set()
     assert addressed_to("parser", "@Parser please")
     assert addressed_to("tester-2", "@tester run the suite")
     assert not addressed_to("parser", "@parser-ng go")

@@ -10,7 +10,6 @@ The same server runs in two modes:
 
 from __future__ import annotations
 
-import functools
 import json
 import os
 import re
@@ -60,23 +59,28 @@ def _cli(sub: str, swarm: Swarm) -> str:
 
 
 class Session:
-    """Who this server speaks for, and in which swarm."""
+    """Who this server speaks for.
+
+    A worker's server belongs to the worker's swarm. A coordinator's server remembers no
+    swarm: one server can serve several conversations at once (some harnesses start one
+    MCP server for all their chats), so every coordinator call names its swarm."""
 
     def __init__(self) -> None:
         self.member = os.environ.get("OPENSWARM_MEMBER") or "coordinator"
         self.is_worker = bool(os.environ.get("OPENSWARM_MEMBER"))
-        self.swarm: Swarm | None = None
-        self.pending_title = ""  # a title given before the first worker created the swarm
-        if os.environ.get("OPENSWARM_DIR"):
-            self.swarm = Swarm(os.environ["OPENSWARM_DIR"])
-        elif os.environ.get("OPENSWARM_SWARM"):
-            self.swarm = Swarm.find(os.environ["OPENSWARM_SWARM"])
+        self.swarm: Swarm | None = Swarm(os.environ["OPENSWARM_DIR"]) if os.environ.get("OPENSWARM_DIR") else None
 
     def require(self) -> Swarm:
         if self.swarm is None:
-            raise ValueError("No swarm yet. Start one with swarm{action:'add', name, brief}, "
-                             "or reattach with swarm{action:'resume', swarm_id} (see action 'list').")
+            raise ValueError("this worker is not in a swarm")
         return self.swarm
+
+    def find(self, swarm_id: str | None) -> Swarm:
+        """The swarm a coordinator call names."""
+        if not swarm_id or not str(swarm_id).strip():
+            raise ValueError("pass swarm_id: the id of the swarm you lead (from add or list). Start a new "
+                             "swarm with swarm{action:'add', swarm_id:'new', title, name, brief}.")
+        return Swarm.find(str(swarm_id).strip())
 
     def me(self, state: dict[str, Any]) -> dict[str, Any]:
         return state["members"].get(self.member, {})
@@ -116,42 +120,33 @@ def build_server() -> FastMCP:
         "to work with the other members; your first message has your brief and the rules.")
     mcp = FastMCP("openswarm", instructions=instructions, log_level="WARNING")
 
-    def tell_missed(tool):
-        """Add to a coordinator's tool result the posts for it that it has not read: they
-        arrived while it was not in swarm_wait, and nothing else would show them to it."""
-        @functools.wraps(tool)
-        def wrapper(*args, **kwargs):
-            result = tool(*args, **kwargs)
-            if session.is_worker or session.swarm is None:
-                return result
-            state = session.swarm.read_state()
-            me = session.me(state)
-            missed = unread_for_coordinator(me, session.swarm.messages(me.get("last_read_seq", 0)))
-            try:
-                data = json.loads(result)
-            except ValueError:
-                return result
-            if not missed or not isinstance(data, dict):
-                return result
+    def for_coordinator(swarm: Swarm | None, result: str) -> str:
+        """A coordinator's tool result, saying which swarm it acted on and listing the
+        posts for it that it has not read: they arrived while it was not in swarm_wait,
+        and nothing else would show them to it."""
+        if swarm is None:
+            return result
+        try:
+            data = json.loads(result)
+        except ValueError:
+            return result
+        if not isinstance(data, dict):
+            return result
+        state = swarm.read_state()
+        data.setdefault("swarm_id", swarm.id)
+        data.setdefault("title", state.get("title", ""))
+        me = session.me(state)
+        missed = unread_for_coordinator(me, swarm.messages(me.get("last_read_seq", 0)))
+        if missed:
             nums = ", ".join(f"#{m['seq']}" for m in missed[:10]) + (", …" if len(missed) > 10 else "")
             data["for_you"] = (f"{len(missed)} post{'s' if len(missed) > 1 else ''} for you that you have not "
                                f"read ({nums}). Read them with read_board, act on them, then keep waiting "
-                               "with swarm_wait.")
-            return _json(data)
-        return wrapper
+                               f"with swarm_wait{{swarm_id: \"{swarm.id}\"}}.")
+        return _json(data)
 
     # ---- board tools (everyone) ---------------------------------------------
 
-    @mcp.tool()
-    @tell_missed
-    def post_message(text: str, channel: str | None = None) -> str:
-        """Post a message to the swarm's shared board. Start it with @name for each member who
-        must act next (@coordinator, a worker, @all, or @#channel for everyone in a channel):
-        only those are woken. Members who only need to know go after "fyi" (`fyi @a @b`): they
-        are not woken and see the post when they next read the board. Cite earlier posts by
-        number (#12) instead of repeating them.
-        `channel`: where to post (default: your home channel, else main)."""
-        swarm = session.require()
+    def _post_message(swarm: Swarm, text: str, channel: str | None) -> str:
         if not text.strip():
             raise ValueError("text is empty")
         state = swarm.read_state()
@@ -176,16 +171,8 @@ def build_server() -> FastMCP:
                                  "swarm{action:'lessons'}.")
         return _json(result)
 
-    @mcp.tool()
-    def read_board(since: int | None = None, limit: int = READ_LIMIT, seqs: list[int] | None = None,
-                   channel: str | None = None, status: bool = False) -> str:
-        """Read posts from the board, oldest first. By default returns the posts in your view
-        (main, your channels, and anything that @mentions you, fyi included) that you have not
-        read yet.
-        `since`: read everything after that post number (0 = from the start).
-        `seqs`: fetch specific posts. `channel`: one channel's posts, or "*" for all channels.
-        `status`: instead of posts, every member's state, wake mode and read/post positions."""
-        swarm = session.require()
+    def _read_board(swarm: Swarm, since: int | None, limit: int, seqs: list[int] | None,
+                    channel: str | None, status: bool) -> str:
         if status:
             return _status(swarm)
         state = swarm.read_state()
@@ -211,23 +198,63 @@ def build_server() -> FastMCP:
             result["more"] = f"{len(msgs) - limit} more; call read_board{{since: {page[-1]['seq']}}}"
         return _json(result)
 
-    @mcp.tool()
-    async def swarm_wait(since: int, mentions_only: bool = True, timeout: int | None = None) -> str:
-        """Wait for the next post that concerns you. Pass the highest post number you have
+    # The board tools. A worker's act on its own swarm; the coordinator's name the swarm.
+    SWARM_ARG = "`swarm_id`: the swarm you lead (from add or list); every call names it."
+    POST_DOC = """Post a message to the swarm's shared board. Start it with @name for each member who
+        must act next (@coordinator, a worker, @all, or @#channel for everyone in a channel):
+        only those are woken. Members who only need to know go after "fyi" (`fyi @a @b`): they
+        are not woken and see the post when they next read the board. Cite earlier posts by
+        number (#12) instead of repeating them.
+        `channel`: where to post (default: your home channel, else main)."""
+    READ_DOC = """Read posts from the board, oldest first. By default returns the posts in your view
+        (main, your channels, and anything that @mentions you, fyi included) that you have not
+        read yet.
+        `since`: read everything after that post number (0 = from the start).
+        `seqs`: fetch specific posts. `channel`: one channel's posts, or "*" for all channels.
+        `status`: instead of posts, every member's state, wake mode and read/post positions."""
+    WAIT_DOC = """Wait for the next post that concerns you. Pass the highest post number you have
         actually read as `since` (not the board head). mentions_only=true wakes you only for
-        @you, @all or @#your-channel; false wakes you for any post in your view.
+        @you, @all or @#your-channel; false wakes you for any post in your view."""
+    if session.is_worker:
+        def post_message(text: str, channel: str | None = None) -> str:
+            return _post_message(session.require(), text, channel)
 
-        Workers: this parks you; end your turn right after it. You are restarted when a
-        post concerns you, and waiting costs nothing.
-        Coordinator: this blocks until a post concerns you, every worker is idle (nobody
-        is coming), or `timeout` seconds pass (default 600, or $OPENSWARM_WAIT_TIMEOUT); then
-        read and act. If your client cuts tool calls off sooner, pass a smaller timeout. After
-        a [timeout], call it again: workers cannot reach you while you are not waiting."""
-        swarm = session.require()
-        if session.is_worker:
-            return _park(swarm, since, mentions_only)
-        limit = timeout or int(os.environ.get("OPENSWARM_WAIT_TIMEOUT") or 600)
-        return await _coordinator_wait(swarm, since, mentions_only, max(5, limit))
+        def read_board(since: int | None = None, limit: int = READ_LIMIT, seqs: list[int] | None = None,
+                       channel: str | None = None, status: bool = False) -> str:
+            return _read_board(session.require(), since, limit, seqs, channel, status)
+
+        async def swarm_wait(since: int, mentions_only: bool = True) -> str:
+            return _park(session.require(), since, mentions_only)
+
+        WAIT_DOC += """
+        This parks you; end your turn right after it. You are restarted when a post concerns
+        you, and waiting costs nothing."""
+    else:
+        def post_message(swarm_id: str, text: str, channel: str | None = None) -> str:
+            swarm = session.find(swarm_id)
+            return for_coordinator(swarm, _post_message(swarm, text, channel))
+
+        def read_board(swarm_id: str, since: int | None = None, limit: int = READ_LIMIT,
+                       seqs: list[int] | None = None, channel: str | None = None, status: bool = False) -> str:
+            swarm = session.find(swarm_id)
+            return for_coordinator(swarm, _read_board(swarm, since, limit, seqs, channel, status))
+
+        async def swarm_wait(swarm_id: str, since: int, mentions_only: bool = True, timeout: int | None = None) -> str:
+            swarm = session.find(swarm_id)
+            limit = timeout or int(os.environ.get("OPENSWARM_WAIT_TIMEOUT") or 600)
+            return for_coordinator(swarm, await _coordinator_wait(swarm, since, mentions_only, max(5, limit)))
+
+        POST_DOC += "\n        " + SWARM_ARG
+        READ_DOC += "\n        " + SWARM_ARG
+        WAIT_DOC += """
+        This blocks until a post concerns you, every worker is idle (nobody is coming), or
+        `timeout` seconds pass (default 600, or $OPENSWARM_WAIT_TIMEOUT); then read and act. If
+        your client cuts tool calls off sooner, pass a smaller timeout. After a [timeout], call
+        it again: workers cannot reach you while you are not waiting.
+        """ + SWARM_ARG
+    mcp.tool(description=POST_DOC)(post_message)
+    mcp.tool(description=READ_DOC)(read_board)
+    mcp.tool(description=WAIT_DOC)(swarm_wait)
 
     def _park(swarm: Swarm, since: int, mentions_only: bool) -> str:
         state = swarm.read_state()
@@ -287,7 +314,7 @@ def build_server() -> FastMCP:
                 return _json({"status": f"[timeout] nothing for you yet; {who} and will post to you. While you are "
                                         "not in swarm_wait their posts cannot reach you: if you end your turn now, "
                                         "you will not see them until the user writes to you again. Call "
-                                        f"swarm_wait{{since: {since}}} again now.",
+                                        f"swarm_wait{{swarm_id: \"{swarm.id}\", since: {since}}} again now.",
                               **session.head_note(swarm)})
             if time.monotonic() - last_ensure > 10:
                 ensure_daemon(swarm)
@@ -309,7 +336,6 @@ def build_server() -> FastMCP:
     # ---- swarm management --------------------------------------------------
 
     @mcp.tool()
-    @tell_missed
     def swarm(action: Literal["add", "status", "kill", "model", "models", "limits", "title", "channel",
                               "list", "resume", "guide", "lessons"],
               name: str | None = None, brief: str | None = None, backend: str | None = None,
@@ -319,6 +345,9 @@ def build_server() -> FastMCP:
               topic: str | None = None, title: str | None = None, swarm_id: str | None = None,
               limits: dict[str, float] | None = None, text: str | None = None) -> str:
         """Manage the swarm. Actions:
+        `swarm_id`: the swarm to act on (from add or list). The coordinator passes it to every
+        action except list, models, guide and lessons; add with swarm_id "new" and a title
+        starts a new swarm. Workers act on their own swarm and leave it out.
         - add{name, brief, title?, backend?, model?, cwd?, tasks?, n?, fork?, workspace?, channels?, limits?}:
           start a worker in its own agent session. The brief is posted on the board as
           "@name <brief>" and is everything the worker knows: what it owns, what it must not
@@ -328,8 +357,8 @@ def build_server() -> FastMCP:
           fork: "<member>" or "coordinator" to start from that conversation instead of cold.
           workspace: "inherit" (default, shared checkout) | "worktree" | "clone" for authors
           who edit while others do. channels: put the worker in these channels.
-          The first add creates the swarm and needs `title`: a short name for the job,
-          shown to the user (e.g. "parser rewrite"), unless title was already set.
+          swarm_id "new" creates the swarm and needs `title`: a short name for the job,
+          shown to the user (e.g. "parser rewrite"); title on another add renames the swarm.
           limits: when a turn counts as stuck, in minutes: {stall_minutes, grace_minutes,
           max_minutes} (see `limits`).
         - status: members, their state (starting/working/waiting/killed), turns, positions.
@@ -341,9 +370,10 @@ def build_server() -> FastMCP:
           [stalled] post; grace_minutes (default 10) later the turn is stopped; max_minutes
           (default 360, 0 = none) caps any turn. Sets a worker's (or group's) limits, at
           once, also for a running turn; without limits, shows them.
-        - title{title}: name or rename the swarm (before the first add too).
+        - title{title}: rename the swarm.
         - channel{op: create|subscribe|unsubscribe|list|archive, channel, topic?, name?}.
-        - list / resume{swarm_id}: find and reattach a swarm after a restart.
+        - list: your swarms, newest first. resume: restart a swarm's daemon after a restart
+          and show its status.
         - guide: the full coordinator guide.
         - lessons{text?}: what you learned in earlier swarms (also shown by the first add).
           With text, replace them all with text: add, merge and drop lessons as you see fit.
@@ -351,10 +381,20 @@ def build_server() -> FastMCP:
         if action == "guide":
             text = lessons.read().strip()
             return prompts.COORDINATOR_GUIDE + (f"\n## Your lessons from earlier swarms\n\n{text}\n" if text else "")
-        if action == "models":
-            return _models()
         if action in ("list", "resume", "title", "lessons") and session.is_worker:
             raise ValueError(f"only the coordinator can use {action!r}")
+        if session.is_worker:
+            if swarm_id and str(swarm_id).strip() not in (session.require().id, ""):
+                raise ValueError("a worker acts only on its own swarm; leave swarm_id out")
+            current: Swarm | None = session.require()
+        elif action in ("list", "lessons") or (action == "models" and not swarm_id):
+            current = None
+        elif action == "add" and str(swarm_id or "").strip().lower() == "new":
+            current = None
+        else:
+            current = session.find(swarm_id)
+        if action == "models":
+            return for_coordinator(current, _models(current)) if not session.is_worker else _models(current)
         if action == "list":
             return _json({"swarms": Swarm.list_all()[:20]})
         if action == "lessons":
@@ -363,37 +403,39 @@ def build_server() -> FastMCP:
             saved = lessons.write(text)
             return _json({"status": "saved", "characters": len(saved), "path": str(lessons.path()),
                           "note": "earlier versions are kept in " + str(lessons.history())})
-        if action == "resume":
-            if not swarm_id:
-                raise ValueError("resume needs swarm_id (see action 'list')")
-            session.swarm = Swarm.find(swarm_id)
-            ensure_daemon(session.swarm)
-            return _status(session.swarm)
         if action == "add":
-            return _add(name, brief, title, backend, model, cwd, tasks, n, fork, workspace, channels,
-                        watchdog.clean(limits))
-        if action == "title":
+            out = _add(current, name, brief, title, backend, model, cwd, tasks, n, fork, workspace, channels,
+                       watchdog.clean(limits))
+        elif current is None:
+            raise ValueError(f"unknown action {action!r}")
+        elif action == "resume":
+            ensure_daemon(current)
+            out = _status(current)
+        elif action == "title":
             if not title or not title.strip():
                 raise ValueError("title needs title")
-            if session.swarm is None:
-                session.pending_title = title.strip()
-                return _json({"status": "titled", "title": session.pending_title,
-                              "note": "the swarm gets this title when you add the first worker"})
-            with session.swarm.edit() as state:
+            with current.edit() as state:
                 state["title"] = title.strip()
-            return _json({"status": "titled", "title": title.strip()})
-        current = session.require()
-        if action == "status":
-            return _status(current)
-        if action == "kill":
-            return _kill(current, name)
-        if action == "model":
-            return _set_model(current, name, model)
-        if action == "limits":
-            return _limits(current, name, limits)
-        if action == "channel":
-            return _channel(current, op, channel, topic, name)
-        raise ValueError(f"unknown action {action!r}")
+            out = _json({"status": "titled", "title": title.strip()})
+        elif action == "status":
+            out = _status(current)
+        elif action == "kill":
+            out = _kill(current, name)
+        elif action == "model":
+            out = _set_model(current, name, model)
+        elif action == "limits":
+            out = _limits(current, name, limits)
+        elif action == "channel":
+            out = _channel(current, op, channel, topic, name)
+        else:
+            raise ValueError(f"unknown action {action!r}")
+        if session.is_worker:
+            return out
+        try:
+            made = Swarm.find(json.loads(out).get("swarm_id")) if current is None else current
+        except (ValueError, LookupError, AttributeError):
+            made = current
+        return for_coordinator(made, out)
 
     def _targets(state: dict[str, Any], name: str | None) -> list[str]:
         """A member name or a ``name-N`` group, limited to what this member may manage."""
@@ -454,7 +496,7 @@ def build_server() -> FastMCP:
         return _json({"status": "set" if new else "current", "limits": rows,
                       "note": "applies at once, also to a turn that is running"})
 
-    def _models() -> str:
+    def _models(swarm: Swarm | None) -> str:
         rows = []
         for key, be in BACKENDS.items():
             row = {"backend": key, "name": be.label or key, "available": be.available(), "fork": be.can_fork,
@@ -466,8 +508,8 @@ def build_server() -> FastMCP:
         result: dict[str, Any] = {"default_backend": default_backend(), "backends": rows,
                                   "note": "write a model the way its backend's model_format says; leave model "
                                           "empty for the CLI's own default"}
-        if session.swarm is not None:
-            state = session.swarm.read_state()
+        if swarm is not None:
+            state = swarm.read_state()
             result["workers"] = {k: f"{m['backend']}:{m.get('model') or 'default'}"
                                  for k, m in state["members"].items() if m["role"] == "worker" and m["state"] != "killed"}
         return _json(result)
@@ -514,7 +556,8 @@ def build_server() -> FastMCP:
         return _json({"status": op + "d", "channel": chan, "names": names,
                       "note": "sees new posts from now on; read_board{channel} for the history"})
 
-    def _add(name: str | None, brief: str | None, title: str | None, backend: str | None, model: str | None,
+    def _add(swarm: Swarm | None, name: str | None, brief: str | None, title: str | None, backend: str | None,
+             model: str | None,
              cwd: str | None,
              tasks: list[str] | None, n: int | None, fork: str | None, ws: str | None,
              channels: list[str] | None, worker_limits: dict[str, float] | None = None) -> str:
@@ -537,20 +580,15 @@ def build_server() -> FastMCP:
         if title and session.is_worker:
             raise ValueError("only the coordinator can name the swarm")
         created = False
-        if session.swarm is None:
-            if session.is_worker:
-                raise ValueError("this worker is not in a swarm")
-            title = title or session.pending_title
+        if swarm is None:
             if not title:
-                raise ValueError("name the swarm: pass title (a short name for the job, e.g. \"parser rewrite\") "
-                                 "with the first add")
-            session.swarm = Swarm.create(title=title, cwd=os.getcwd(), coordinator_backend=default_backend())
-            session.pending_title = ""
+                raise ValueError("name the new swarm: pass title (a short name for the job, e.g. "
+                                 "\"parser rewrite\") with swarm_id \"new\"")
+            swarm = Swarm.create(title=title, cwd=os.getcwd(), coordinator_backend=default_backend())
             created = True
         elif title:
-            with session.swarm.edit() as st:
+            with swarm.edit() as st:
                 st["title"] = title
-        swarm = session.swarm
         state = swarm.read_state()
         me = session.me(state)
         taken = [k for k in names if k in state["members"]]
@@ -616,7 +654,8 @@ def build_server() -> FastMCP:
             "swarm_id": swarm.id, "worker_access": worker_access(),
             "watch": _cli("watch", swarm), "board": _cli("board", swarm),
             "note": f"Workers are starting with their briefs. Brief them to post @{boss} [done] when finished. "
-                    + ("Add the other workers, give the user the watch/board commands, then call swarm_wait."
+                    + (f"Pass swarm_id \"{swarm.id}\" in every call for this swarm. Add the other workers, "
+                       "give the user the watch/board commands, then call swarm_wait."
                        if not session.is_worker else "Park with swarm_wait; they will @mention you."),
         })
 

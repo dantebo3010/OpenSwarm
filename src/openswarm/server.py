@@ -26,8 +26,8 @@ from mcp.server.fastmcp import FastMCP
 from . import compat, lessons, prompts, watchdog, workspace
 from .harnesses import BACKENDS, default_backend, worker_access
 from .daemon import ensure_daemon
-from .store import (LIVE_STATES, MAIN, NAME_RE, RESERVED, WAIT_BEAT, Swarm, addressed_to, channel_mentions,
-                    channel_of, mentions, unread_for_coordinator, visible, wake_trigger)
+from .store import (LIVE_STATES, MAIN, NAME_RE, RESERVED, WAIT_BEAT, Swarm, addressed_to, channel_of,
+                    check_channel, delivery, unread_for_coordinator, visible, wake_trigger)
 
 WAIT_POLL = 0.5
 IDLE_CONFIRM_SECONDS = 2.0
@@ -155,32 +155,20 @@ def build_server() -> FastMCP:
         if not text.strip():
             raise ValueError("text is empty")
         state = swarm.read_state()
-        target = (channel or (session.me(state).get("channels") or [MAIN])[0]).lstrip("#").lower()
-        if target != MAIN:
-            info = state.get("channels", {}).get(target)
-            if info is None:
-                raise ValueError(f"no channel #{target} (see swarm{{action:'channel', op:'list'}})")
-            if info.get("archived"):
-                raise ValueError(f"#{target} is archived")
+        target = check_channel(state, channel or (session.me(state).get("channels") or [MAIN])[0])
         seq = swarm.post(session.member, text, target)
-        state = swarm.read_state()
-        live = {n: m for n, m in state["members"].items() if m["state"] != "killed"}
-        wakes = sorted(n for n, m in live.items() if n != session.member
-                       and addressed_to(n, text, m.get("channels", []), m["role"] == "coordinator"))
-        fyi = sorted(n for n, m in live.items() if n != session.member and n not in wakes
-                     and addressed_to(n, text, m.get("channels", []), m["role"] == "coordinator", fyi=True))
-        named = mentions(text) | mentions(text, fyi=True)
-        unknown = sorted(n for n in named if n != "all" and n not in live
-                         and not any(addressed_to(m, f"@{n}") for m in live))
-        unknown += sorted("#" + c for c in channel_mentions(text) | channel_mentions(text, fyi=True)
-                          if c not in state.get("channels", {}))
+        sent = delivery(swarm.read_state(), session.member, text)
+        wakes = sent["wakes"]
         ensure_daemon(swarm)
         result: dict[str, Any] = {"status": "posted", "seq": seq, "channel": target, "wakes": wakes}
-        if fyi:
-            result["fyi"] = fyi
-        if unknown:
-            result["warning"] = f"nobody live matches {', '.join('@' + n for n in unknown)}"
-        elif not wakes:
+        if sent["fyi"]:
+            result["fyi"] = sent["fyi"]
+        if sent["to_user"]:
+            result["user"] = ("the user sees this only if they read the board; it wakes no one and may "
+                              "never get an answer, so do not wait for one")
+        if sent["unknown"]:
+            result["warning"] = f"nobody live matches {', '.join('@' + n for n in sent['unknown'])}"
+        elif not wakes and not sent["to_user"]:
             result["note"] = "nobody was @mentioned, so nobody is woken by this post"
         if not session.is_worker and not wakes and "[done]" in text:
             result["lessons"] = ("Before you report to the user: if this swarm taught you something to do "
@@ -532,7 +520,7 @@ def build_server() -> FastMCP:
              channels: list[str] | None, worker_limits: dict[str, float] | None = None) -> str:
         if not name or not NAME_RE.match(name) or name in RESERVED:
             raise ValueError("name must be lowercase letters, digits, '-' or '_' (start with a letter, "
-                             "max 32) and not all/coordinator/openswarm")
+                             "max 32) and not all/coordinator/openswarm/user")
         if not brief or not brief.strip():
             raise ValueError("brief is required: it is everything the worker knows")
         if tasks and n:

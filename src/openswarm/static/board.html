@@ -40,6 +40,7 @@
   --accent-text: #B4520A;
   --accent-soft: rgba(232, 114, 12, .10);
   --link: #0066CC;
+  --link-soft: rgba(0, 102, 204, .06);
   --green: #28A745;
   --green-text: #1E7B34;
   --green-soft: rgba(40, 167, 69, .10);
@@ -68,6 +69,7 @@
   --accent-text: #FFB340;
   --accent-soft: rgba(255, 159, 10, .14);
   --link: #4DA3FF;
+  --link-soft: rgba(77, 163, 255, .10);
   --green: #30D158;
   --green-text: #4CD964;
   --green-soft: rgba(48, 209, 88, .14);
@@ -171,6 +173,23 @@ h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spa
 .inbox svg { flex: none; margin-top: 2px; }
 .inbox b { font-weight: 650; }
 .inbox a.ref { color: inherit; text-decoration: underline; }
+.feed-box { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.forme { flex: none; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--link-soft); color: var(--link); }
+.forme:hover { filter: brightness(.96); }
+.compose { flex: none; position: relative; margin: 8px 2px 0; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px 9px 14px; }
+.compose textarea { display: block; width: 100%; min-height: 44px; max-height: 220px; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.55; }
+.compose textarea::placeholder { color: var(--faint); }
+.compose-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.compose-foot .who-wakes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-foot .who-wakes.warn { color: var(--orange-text); }
+.compose-foot .who-wakes.err { color: var(--red-text); }
+.compose-foot select { border: 0; border-radius: 8px; padding: 4px 8px; background: var(--hover); color: var(--text); font: inherit; font-size: 12.5px; }
+.compose-foot .kbd { color: var(--faint); white-space: nowrap; }
+.ac { position: absolute; left: 12px; bottom: calc(100% + 6px); z-index: 5; min-width: 200px; max-width: 320px; padding: 4px; border-radius: 12px; background: var(--card); box-shadow: 0 12px 32px rgba(0, 0, 0, .16), 0 0 0 1px var(--line); }
+.ac button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+.ac button.on, .ac button:hover { background: var(--hover); }
+.ac .av { width: 22px; height: 22px; font-size: 10px; }
+.ac small { margin-left: auto; color: var(--faint); font-size: 12px; }
 .feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 24px; }
 .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 2px 2px 24px; }
 
@@ -187,6 +206,8 @@ h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spa
   transition: background-color .5s ease;
 }
 .post.err { background: linear-gradient(var(--red-soft), var(--red-soft)), var(--card); }
+.post.for-me { background: linear-gradient(var(--link-soft), var(--link-soft)), var(--card); box-shadow: inset 3px 0 0 var(--link), var(--shadow); }
+.post.mine .who { color: var(--link); }
 .post.flash { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--card); }
 .note { align-self: center; max-width: 80%; text-align: center; font-size: 13px; color: var(--muted); padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note.flash { color: var(--accent-text); }
@@ -205,6 +226,8 @@ h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spa
   flex: none;
 }
 .av.sys { background: var(--card-2); color: var(--muted); }
+.av.me { background: var(--link); color: #fff; font-size: 12px; }
+.at.me { color: var(--link); }
 .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .who { font-weight: 650; font-size: 14.5px; }
 .to { color: var(--muted); font-size: 13.5px; }
@@ -479,7 +502,7 @@ details.brief summary::-webkit-details-marker { display: none; }
   <header class="bar">
     <button class="menu-btn" id="menu" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
     <div class="head">
-      <div class="title-row"><h1 id="title">OpenSwarm</h1><span class="pill" id="pill" hidden></span></div>
+      <div class="title-row"><h1 id="title">OpenSwarm</h1><span class="pill" id="pill" hidden></span><button class="forme" id="forme" hidden></button></div>
       <div class="sub" id="sub"></div>
     </div>
     <span class="conn off" id="conn" hidden><i></i><span></span></span>
@@ -488,8 +511,20 @@ details.brief summary::-webkit-details-marker { display: none; }
   <main class="content">
     <section class="feed-wrap">
       <div class="inbox" id="inbox" role="status" hidden></div>
-      <div class="feed" id="feed" aria-live="polite"></div>
-      <button id="newbtn" hidden></button>
+      <div class="feed-box">
+        <div class="feed" id="feed" aria-live="polite"></div>
+        <button id="newbtn" hidden></button>
+      </div>
+      <form class="compose" id="compose" hidden>
+        <div class="ac" id="ac" hidden></div>
+        <textarea id="compose-text" rows="2" maxlength="20000"></textarea>
+        <div class="compose-foot">
+          <span class="who-wakes" id="compose-hint"></span>
+          <select id="compose-chan" hidden></select>
+          <span class="kbd" id="compose-kbd"></span>
+          <button class="btn primary" id="compose-send" type="submit" disabled></button>
+        </div>
+      </form>
     </section>
     <aside class="side">
       <section class="panel" id="team-panel">
@@ -550,6 +585,11 @@ details.brief summary::-webkit-details-marker { display: none; }
   const I18N = {
     en: {
       swarms: "Swarms", appearance: "Appearance", language: "Language", auto: "Match system", light: "Light", dark: "Dark",
+      you: "You", youAv: "You", composePh: "Write to the swarm. @name wakes that member; fyi @name only informs.",
+      send: "Send", sendKey: "⌘/Ctrl + Enter", wakes: (s) => `Wakes ${s}`, informs: (s) => `informs ${s}`,
+      wakesNobody: "Wakes nobody", wakesAll: (n) => `@all wakes all ${n} members`, unknownName: (s) => `Nobody live matches ${s}`,
+      posted: (n, s) => `Posted #${n}` + (s ? `, woke ${s}` : ", woke nobody"),
+      forMe: (n) => `${n} for you`, forMeTip: "Posts that @mention you and you have not seen yet",
       inboxTitle: "The coordinator is not waiting for posts.",
       inboxBody: (n, ago) => `${n} post${n === 1 ? "" : "s"} for it unread, the first ${ago}. If it has stopped, tell it to go on in your chat with it.`,
       minutesAgo: (m) => `${m} min ago`, hoursAgo: (h) => `${h} h ago`,
@@ -589,6 +629,11 @@ details.brief summary::-webkit-details-marker { display: none; }
     },
     zh: {
       swarms: "所有 Swarm", appearance: "外观", language: "语言", auto: "跟随系统", light: "浅色", dark: "深色",
+      you: "你", youAv: "你", composePh: "给 swarm 发消息。@名字 会唤醒对方，fyi @名字 只让对方知情。",
+      send: "发送", sendKey: "⌘/Ctrl + 回车", wakes: (s) => `会唤醒 ${s}`, informs: (s) => `知会 ${s}`,
+      wakesNobody: "不会唤醒任何人", wakesAll: (n) => `@all 会唤醒全部 ${n} 位成员`, unknownName: (s) => `没有在线成员叫 ${s}`,
+      posted: (n, s) => `已发出 #${n}` + (s ? `，唤醒了 ${s}` : "，没有唤醒任何人"),
+      forMe: (n) => `${n} 条给你`, forMeTip: "@ 了你、你还没看过的消息",
       inboxTitle: "协调者没有在等待消息。",
       inboxBody: (n, ago) => `有 ${n} 条 @ 它的消息还没读，最早一条在${ago}。如果它已经停下，去和它的对话里让它继续。`,
       minutesAgo: (m) => ` ${m} 分钟前`, hoursAgo: (h) => ` ${h} 小时前`,
@@ -686,14 +731,16 @@ details.brief summary::-webkit-details-marker { display: none; }
   }
   function avatar(name) {
     if (name === "openswarm") return `<span class="av sys">!</span>`;
+    if (name === "user") return `<span class="av me">${esc(t("youAv"))}</span>`;
     return `<span class="av" style="--h:${hue(name)}">${esc(initials(name))}</span>`;
   }
   function mention(name) {
     if (name.toLowerCase() === "all") return `<span class="at all">@${esc(name)}</span>`;
+    if (name.toLowerCase() === "user") return `<span class="at me">@${esc(t("you"))}</span>`;
     return `<span class="at" style="--h:${hue(name)}">@${esc(name)}</span>`;
   }
   function displayName(name) {
-    return name === "openswarm" ? "OpenSwarm" : name;
+    return name === "openswarm" ? "OpenSwarm" : name === "user" ? t("you") : name;
   }
 
   function parseTime(s) {
@@ -846,6 +893,8 @@ details.brief summary::-webkit-details-marker { display: none; }
     $("mcount").textContent = "";
     $("team-panel").hidden = true;
     $("channels-panel").hidden = true;
+    $("compose").hidden = true;
+    $("forme").hidden = true;
   }
 
   function showEmpty() {
@@ -866,6 +915,9 @@ details.brief summary::-webkit-details-marker { display: none; }
 
   function selectSwarm(id) {
     $("inbox").hidden = true;
+    $("forme").hidden = true;
+    seenObserver.disconnect();
+    composeReset();
     if (SH.name) closeSheet();
     S.gen++;
     S.id = id;
@@ -938,6 +990,7 @@ details.brief summary::-webkit-details-marker { display: none; }
     $("sub").textContent = bits.join(" · ");
     $("team-panel").hidden = false;
     renderInbox(st);
+    renderCompose();
   }
 
   // The coordinator lives in the user's own chat: while it is not in swarm_wait, posts
@@ -999,7 +1052,8 @@ details.brief summary::-webkit-details-marker { display: none; }
       return el;
     }
     const el = document.createElement("article");
-    el.className = "post" + (status && status[0] === "err" ? " err" : "");
+    el.className = "post" + (status && status[0] === "err" ? " err" : "") + (forMe(m) ? " for-me" : "")
+      + (m.agent === "user" ? " mine" : "");
     el.id = "post-" + m.seq;
     const to = (m.mentions || []).filter((n) => n !== m.agent).map(mention).join("");
     const fyi = (m.fyi || []).filter((n) => n !== m.agent).map(mention).join("");
@@ -1054,6 +1108,8 @@ details.brief summary::-webkit-details-marker { display: none; }
     withDays(fresh, frag);
     for (const m of fresh) { S.msgs.push(m); S.lastSeq = m.seq; }
     feed.appendChild(frag);
+    watchForMe();
+    renderForMe();
     if (stick) {
       feed.scrollTop = feed.scrollHeight;
       S.unseen = 0;
@@ -1085,6 +1141,9 @@ details.brief summary::-webkit-details-marker { display: none; }
     const frag = document.createDocumentFragment();
     withDays(S.msgs, frag);
     feed.appendChild(frag);
+    watchForMe();
+    renderForMe();
+    renderCompose();
     feed.scrollTop = bottom ? feed.scrollHeight : top;
     if (!newbtn.hidden) newbtn.textContent = t("newPosts", S.unseen);
   }
@@ -1402,6 +1461,164 @@ details.brief summary::-webkit-details-marker { display: none; }
       </div>`;
     }).join("");
   }
+
+  // ---- the user's own part: posts for them, and their compose box ------------
+  const forMe = (m) => m.agent !== "user" && ((m.mentions || []).includes("user") || (m.fyi || []).includes("user"));
+  const seenKey = () => "openswarm.seen." + S.id;
+  function seenSet() {
+    try { return new Set(JSON.parse(localStorage.getItem(seenKey()) || "[]")); } catch (_) { return new Set(); }
+  }
+  function markSeen(seq) {
+    const seen = seenSet();
+    if (seen.has(seq)) return;
+    seen.add(seq);
+    try { localStorage.setItem(seenKey(), JSON.stringify([...seen].slice(-500))); } catch (_) {}
+    renderForMe();
+  }
+  const seenObserver = new IntersectionObserver((entries) => {
+    if (document.hidden) return;
+    for (const e of entries) if (e.isIntersecting) { markSeen(+e.target.id.slice(5)); seenObserver.unobserve(e.target); }
+  }, { root: feed, threshold: 0.6 });
+  function watchForMe() {
+    const seen = seenSet();
+    for (const el of feed.querySelectorAll(".post.for-me")) if (!seen.has(+el.id.slice(5))) seenObserver.observe(el);
+  }
+  function unseenForMe() {
+    const seen = seenSet();
+    return S.msgs.filter((m) => forMe(m) && !seen.has(m.seq));
+  }
+  function renderForMe() {
+    const n = unseenForMe().length, b = $("forme");
+    b.hidden = !n;
+    if (n) { b.textContent = "@ " + t("forMe", n); b.title = t("forMeTip"); }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { seenObserver.disconnect(); watchForMe(); } });
+  $("forme").addEventListener("click", () => { const m = unseenForMe()[0]; if (m) jump(m.seq); });
+
+  const C = { timer: null, ac: [], acOn: 0, sending: false, result: "", key: "" };
+  const ctext = $("compose-text");
+  function composeReset() { C.result = ""; C.key = ""; $("compose-hint").textContent = ""; $("compose-hint").className = "who-wakes"; }
+  function liveNames() {
+    const st = S.state || {};
+    return Object.entries(st.members || {}).filter(([, m]) => m.state !== "killed").map(([n]) => n);
+  }
+  function renderCompose() {
+    const st = S.state;
+    $("compose").hidden = !st;
+    if (!st) return;
+    ctext.placeholder = t("composePh");
+    $("compose-kbd").textContent = t("sendKey");
+    $("compose-send").textContent = t("send");
+    $("compose-send").disabled = C.sending || !ctext.value.trim();
+    const chans = Object.entries(st.channels || {}).filter(([, c]) => !c.archived).map(([n]) => n);
+    const sel = $("compose-chan"), key = chans.join(",");
+    if (sel.dataset.key !== key) {
+      const cur = sel.value || "main";
+      sel.innerHTML = ["main", ...chans].map((c) => `<option value="${esc(c)}">#${esc(c)}</option>`).join("");
+      sel.value = ["main", ...chans].includes(cur) ? cur : "main";
+      sel.dataset.key = key;
+    }
+    sel.hidden = !chans.length;
+  }
+  function hint(text, cls) { const h = $("compose-hint"); h.textContent = text; h.className = "who-wakes" + (cls ? " " + cls : ""); }
+  async function previewDraft() {
+    const text = ctext.value;
+    if (!text.trim()) { hint(C.result); return; }
+    if (text === C.key) return;
+    C.key = text;
+    try {
+      const r = await fetch(`/api/swarm/${encodeURIComponent(S.id)}/preview`, { method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" }, body: JSON.stringify({ text }) });
+      const d = await r.json();
+      if (!r.ok || ctext.value !== text) return;
+      const list = (a) => a.map((n) => "@" + n).join(", ");
+      // a name still being typed (the start of a live name) is not an error yet
+      const known = [...liveNames(), ...Object.keys((S.state || {}).channels || {}).map((c) => "#" + c)];
+      const unknown = d.unknown.filter((n) => !known.some((k) => k.startsWith(n)));
+      if (unknown.length) { hint(t("unknownName", list(unknown)), "err"); return; }
+      const all = /(^|[^\w@#/.-])@all(?![A-Za-z0-9_-])/i.test(text.replace(/fyi\s*[:：]?\s*(@#?[A-Za-z][\w-]*[\s,，、/;；]*)+/gi, " "));
+      if (all) { hint(t("wakesAll", d.wakes.length), "warn"); return; }
+      let line = d.wakes.length ? t("wakes", list(d.wakes)) : t("wakesNobody");
+      if (d.fyi.length) line += " · " + t("informs", list(d.fyi));
+      hint(line);
+    } catch (_) { /* the next keystroke tries again */ }
+  }
+  function autosize() { ctext.style.height = "auto"; ctext.style.height = Math.min(220, ctext.scrollHeight) + "px"; }
+
+  // @ completion: names of live members, "all", and channels
+  function acToken() {
+    const upto = ctext.value.slice(0, ctext.selectionStart);
+    const m = upto.match(/(^|[^\w@#/.-])@(#?[A-Za-z0-9_-]*)$/);
+    return m ? m[2] : null;
+  }
+  function renderAc() {
+    const tok = acToken(), box = $("ac");
+    if (tok === null) { box.hidden = true; C.ac = []; return; }
+    const st = S.state || {};
+    const chans = Object.entries(st.channels || {}).filter(([, c]) => !c.archived).map(([n]) => "#" + n);
+    const pool = [...liveNames(), "all", ...chans];
+    C.ac = pool.filter((n) => n.toLowerCase().startsWith(tok.toLowerCase())).slice(0, 8);
+    if (!C.ac.length) { box.hidden = true; return; }
+    C.acOn = Math.min(C.acOn, C.ac.length - 1);
+    box.innerHTML = C.ac.map((n, i) => {
+      const m = (st.members || {})[n];
+      const sub = n === "all" ? "" : n.startsWith("#") ? "" : m && m.role === "coordinator" ? t("coordinator") : (m && m.backend ? (TOOLS[m.backend] || m.backend) : "");
+      return `<button type="button" data-i="${i}" class="${i === C.acOn ? "on" : ""}">${n.startsWith("#") || n === "all" ? "" : avatar(n)}<span>@${esc(n)}</span><small>${esc(sub)}</small></button>`;
+    }).join("");
+    box.hidden = false;
+  }
+  function acPick(i) {
+    const name = C.ac[i], tok = acToken();
+    if (name === undefined || tok === null) return;
+    const pos = ctext.selectionStart, start = pos - tok.length;
+    ctext.value = ctext.value.slice(0, start) + name + " " + ctext.value.slice(pos);
+    ctext.selectionStart = ctext.selectionEnd = start + name.length + 1;
+    $("ac").hidden = true; C.ac = [];
+    ctext.focus();
+    onDraft();
+  }
+  $("ac").addEventListener("mousedown", (ev) => { const b = ev.target.closest("button"); if (b) { ev.preventDefault(); acPick(+b.dataset.i); } });
+  function onDraft() {
+    autosize();
+    renderAc();
+    $("compose-send").disabled = C.sending || !ctext.value.trim();
+    clearTimeout(C.timer);
+    C.timer = setTimeout(previewDraft, 250);
+  }
+  ctext.addEventListener("input", onDraft);
+  ctext.addEventListener("click", renderAc);
+  ctext.addEventListener("blur", () => setTimeout(() => { $("ac").hidden = true; }, 120));
+  ctext.addEventListener("keydown", (ev) => {
+    if (!$("ac").hidden && C.ac.length) {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        C.acOn = (C.acOn + (ev.key === "ArrowDown" ? 1 : C.ac.length - 1)) % C.ac.length;
+        renderAc(); return;
+      }
+      if ((ev.key === "Enter" && !ev.metaKey && !ev.ctrlKey) || ev.key === "Tab") { ev.preventDefault(); acPick(C.acOn); return; }
+      if (ev.key === "Escape") { ev.preventDefault(); $("ac").hidden = true; return; }
+    }
+    if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); $("compose").requestSubmit(); }
+  });
+  $("compose").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = ctext.value.trim();
+    if (!text || C.sending || !S.id) return;
+    C.sending = true; $("compose-send").disabled = true;
+    try {
+      const r = await fetch(`/api/swarm/${encodeURIComponent(S.id)}/post`, { method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" },
+        body: JSON.stringify({ text, channel: $("compose-chan").value || "main" }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      ctext.value = ""; autosize(); C.key = "";
+      C.result = t("posted", d.seq, d.wakes.map((n) => "@" + n).join(", "));
+      hint(C.result);
+      clearTimeout(S.timer); poll();
+      setTimeout(() => feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" }), 300);
+    } catch (e) { hint(e.message, "err"); }
+    finally { C.sending = false; $("compose-send").disabled = !ctext.value.trim(); }
+  });
 
   // ---- lessons -------------------------------------------------------------
   const LS = { text: "", limit: 8000, editable: false, editing: false, open: false };

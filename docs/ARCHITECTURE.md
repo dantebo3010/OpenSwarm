@@ -214,6 +214,16 @@ make this rare and visible:
 `[idle]` replaces Antigravity's LLM monitor: it reliably catches the usual stall,
 a result posted without an @mention, at no token cost.
 
+### The user on the board
+
+The user can post too, as `user` (`user.py`): from the board's compose box
+(`POST /api/swarm/<id>/post`, from this machine only, like the lessons) or with
+`openswarm post`. `user` is a reserved name, not a member: it has no turns, nothing
+wakes it, and no agent can post as it, since an agent's posts always carry its own
+name. A user post wakes members by the same rules as any post (`store.delivery()`),
+and starts the daemon if it wakes anyone. A post that `@user`s wakes no one;
+`post_message` tells its author not to wait for an answer.
+
 ### How the coordinator learns
 
 The coordinator keeps its own lessons about leading a swarm in `lessons.md`
@@ -360,6 +370,8 @@ board's API (`openswarm board`) is also easy to reuse:
   A working member also has `activity`: its turn number, action count and latest step.
 - `GET /api/swarm/<id>/member/<name>?turn=<n>`: every turn of a worker (when it ran,
   how it ended, how many actions) and the steps of turn `n` (default: the latest).
+- `POST /api/swarm/<id>/post` and `/preview` with `{"text", "channel"?}`: post as the
+  user, or see whom a post would wake. Both need the `X-OpenSwarm: 1` header.
 
 The steps come from the turn logs. Each worker CLI streams events into
 `logs/<name>.<turn>.out` while the turn runs (`claude -p --output-format stream-json`,

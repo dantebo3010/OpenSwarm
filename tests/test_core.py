@@ -650,3 +650,17 @@ def test_coordinator_waiting_and_unread():
              {"seq": 5, "agent": "v", "text": "fyi @coordinator"}]
     assert [m["seq"] for m in unread_for_coordinator({"last_read_seq": 0}, board)] == [2, 4]
     assert [m["seq"] for m in unread_for_coordinator({"last_read_seq": 2}, board)] == [4]
+
+
+def test_cli_post_as_user(tmp_path, monkeypatch, capsys):
+    from openswarm import cli, user
+    monkeypatch.setenv("OPENSWARM_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(user, "ensure_daemon", lambda swarm: None)
+    swarm = Swarm.create("Demo task", cwd=str(tmp_path))
+    with swarm.edit() as state:
+        state["members"]["w"] = {"role": "worker", "backend": "claude", "state": "waiting", "channels": []}
+    cli.main(["post", swarm.id[:15], "@w", "add", "a", "test.", "fyi", "@coordinator"])
+    assert capsys.readouterr().out.strip() == "posted #1 to #main; wakes: w; informs: coordinator"
+    assert swarm.messages(0)[0] == {**swarm.messages(0)[0], "agent": "user", "text": "@w add a test. fyi @coordinator"}
+    with pytest.raises(SystemExit, match="no channel"):
+        cli.main(["post", swarm.id, "hi", "--channel", "nope"])

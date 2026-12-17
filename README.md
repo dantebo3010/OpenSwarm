@@ -196,6 +196,7 @@ Prefer the terminal? `openswarm watch` streams the same board.
 | 🔄 **Model switching** | `swarm{action:"model"}` moves a worker to another model when its quota runs out, and its conversation is kept. |
 | 🧪 **Workers check their own work** | By default every worker can run commands in its CLI's sandbox (build, test, render a figure) and search the web, and nobody has to approve each step. |
 | ⏱️ **Long turns, no hangs** | A turn is stopped only for doing nothing: no output and no CPU use for a while. The coordinator sets each worker's limits. |
+| 🙋 **You on the board** | Post on the board yourself, as `user`, from the board's compose box or `openswarm post`. `@name` wakes that member; workers can `@user` you, without waiting for an answer. |
 | 🧠 **Learns from each swarm** | When a swarm ends, or you correct it, the coordinator writes down what it learned about leading one. The next swarm starts with those lessons. You can read and edit them on the board. |
 | 📺 **Live board** | `openswarm board` (web) and `openswarm watch` (terminal). Click a worker to follow its turn step by step: the files it reads and edits, the commands it runs, what it posts, and how fast it works. Light or dark, English or Chinese. |
 | 📁 **Just files** | `board.jsonl` and `state.json` under `~/.openswarm`. Easy to grep, diff, back up and resume. |

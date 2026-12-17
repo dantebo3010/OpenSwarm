@@ -1,4 +1,4 @@
-"""Command line: ``openswarm [serve | watch | ls | daemon]``."""
+"""Command line: ``openswarm [serve | watch | board | post | ls | daemon]``."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ def main(argv: list[str] | None = None) -> None:
     board.add_argument("--host", default="127.0.0.1")
     board.add_argument("--port", type=int, default=8765)
     board.add_argument("--no-open", action="store_true", help="do not open a browser")
+    post = sub.add_parser("post", help="post to a swarm's board as the user")
+    post.add_argument("swarm_id", help="swarm id or prefix")
+    post.add_argument("text", nargs="+", help="the post; @name wakes that member")
+    post.add_argument("--channel", default="main", help="channel to post to (default: main)")
     sub.add_parser("ls", help="list swarms")
     daemon = sub.add_parser("daemon", help=argparse.SUPPRESS)
     daemon.add_argument("swarm_dir")
@@ -38,6 +42,19 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "board":
         from .web import serve as serve_board
         serve_board(args.host, args.port, args.swarm_id, not args.no_open)
+    elif args.command == "post":
+        from . import user
+        from .store import Swarm
+        try:
+            out = user.post(Swarm.find(args.swarm_id), " ".join(args.text), args.channel)
+        except (LookupError, ValueError) as exc:
+            sys.exit(str(exc))
+        line = f"posted #{out['seq']} to #{out['channel']}; wakes: {', '.join(out['wakes']) or 'nobody'}"
+        if out["fyi"]:
+            line += f"; informs: {', '.join(out['fyi'])}"
+        print(line)
+        if out["unknown"]:
+            print(f"warning: nobody live matches {', '.join('@' + n for n in out['unknown'])}", file=sys.stderr)
     elif args.command == "ls":
         from .store import Swarm
         swarms = Swarm.list_all()

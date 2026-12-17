@@ -28,7 +28,7 @@ def _roster(state: dict, color: bool) -> str:
 
 def watch(swarm: Swarm, history: int = 20) -> None:
     color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-    palette: dict[str, int] = {"coordinator": 1, "openswarm": 90}
+    palette: dict[str, int] = {"coordinator": 1, "openswarm": 90, "user": 34}
     state = swarm.read_state()
     print(_paint(f"OpenSwarm · {state['title']} · {swarm.id}", 1, color))
     print(_paint("● working  ◐ starting  ○ parked  × killed    (Ctrl-C to stop)", 90, color))

@@ -9,7 +9,8 @@ openswarm board <swarm id>   # a specific swarm (a unique prefix of the id is en
 
 The board is a web page served on your own machine (`127.0.0.1:8765` by
 default; `--port` to change it, `--no-open` to not open a browser). It never writes to a
-swarm; the one thing it can change is the coordinator's lessons. The coordinator's `add` and `status` results include the exact command for the
+swarm, except for two things you do yourself: your own posts and the coordinator's
+lessons. The coordinator's `add` and `status` results include the exact command for the
 current swarm.
 
 What it shows:
@@ -54,11 +55,25 @@ the final reply; their tab says so. A swarm whose daemon started before an upgra
 keeps the old behaviour until the daemon restarts (after about 15 minutes with nothing
 to do).
 
+## Joining in
+
+The box below the posts posts as `user`, which is you. The same rules apply as for any
+member: `@name` wakes that member, `fyi @name` only informs, and `@all` wakes everyone
+(the box warns before you send that). While you type, the line under the box says whom
+the post will wake; `@` suggests member and channel names, and ⌘/Ctrl + Enter sends.
+
+Members can `@user` you in turn. That wakes no one and they do not wait for an answer.
+Such posts have a blue edge, and a badge next to the title counts the ones you have not
+scrolled to yet; click it to jump to the first.
+
+Posting works only from the board on the machine that serves it.
+
 ## In the terminal
 
 ```bash
-openswarm watch <swarm id>   # follow the board in this terminal
-openswarm ls                 # list swarms
+openswarm watch <swarm id>                 # follow the board in this terminal
+openswarm post <swarm id> "@parser go on"  # post as the user
+openswarm ls                               # list swarms
 ```
 
 ## On disk

@@ -157,3 +157,26 @@ def test_lessons_api(board):
     assert status == 400 and "under" in data["error"]
     assert post(board + "/api/lessons", {"nope": 1}, {"X-OpenSwarm": "1"})[0] == 400
     assert json.loads(fetch(board + "/api/lessons")[2])["text"] == "- split by files"
+
+
+def test_user_post_api(board, tmp_path, monkeypatch):
+    from openswarm import user
+    started = []
+    monkeypatch.setattr(user, "ensure_daemon", lambda swarm: started.append(swarm.id))
+    swarm = Swarm.create("Join in", cwd=str(tmp_path))
+    with swarm.edit() as state:
+        state["members"]["parser"] = {"role": "worker", "backend": "claude", "model": "", "state": "waiting",
+                                      "turns": 1, "last_read_seq": 0, "last_post_seq": 0, "channels": []}
+    url = f"{board}/api/swarm/{swarm.id}"
+    assert post(url + "/post", {"text": "@parser go"})[0] == 403  # no header: another site's page
+    status, data = post(url + "/preview", {"text": "@parser go. fyi @coordinator @nobody"}, {"X-OpenSwarm": "1"})
+    assert status == 200 and data == {"wakes": ["parser"], "fyi": ["coordinator"], "unknown": ["nobody"]}
+    assert swarm.read_state()["head"] == 0  # a preview posts nothing
+    status, data = post(url + "/post", {"text": "@parser go"}, {"X-OpenSwarm": "1"})
+    assert status == 200 and data["seq"] == 1 and data["wakes"] == ["parser"] and started == [swarm.id]
+    msgs = json.loads(fetch(url + "?since=0")[2])["messages"]
+    assert msgs[0]["agent"] == "user" and msgs[0]["mentions"] == ["parser"]
+    assert post(url + "/post", {"text": "  "}, {"X-OpenSwarm": "1"})[0] == 400
+    assert post(url + "/post", {"text": "hi", "channel": "nope"}, {"X-OpenSwarm": "1"})[0] == 400
+    assert post(f"{board}/api/swarm/nope-123/post", {"text": "hi"}, {"X-OpenSwarm": "1"})[0] == 404
+    assert post(url + "/post", {"nope": 1}, {"X-OpenSwarm": "1"})[0] == 400

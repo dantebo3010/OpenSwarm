@@ -8,11 +8,13 @@ Standard library only: a small ``ThreadingHTTPServer`` serves one static page
 - ``GET /api/swarm/<id>?since=N``  ``{"state": ..., "messages": [...]}``
 - ``GET /api/swarm/<id>/member/<name>?turn=N``  a worker's turns and the steps of one
 - ``GET /api/lessons``, ``POST /api/lessons``  the coordinator's lessons (``{"text"}``)
+- ``POST /api/swarm/<id>/post``    the user's own post (``{"text", "channel"?}``)
+- ``POST /api/swarm/<id>/preview`` who that post would wake, without posting it
 
-Everything is read through :class:`openswarm.store.Swarm`; the server never
-writes to a swarm. The one thing it writes is the lessons, and only for a page on
-this machine: the board must listen on loopback and the request must carry the
-``X-OpenSwarm`` header, which a page from another site cannot send.
+Everything is read through :class:`openswarm.store.Swarm`. The server writes two
+things, the lessons and the user's posts, and only for a page on this machine: the
+board must listen on loopback and the request must carry the ``X-OpenSwarm``
+header, which a page from another site cannot send.
 """
 
 from __future__ import annotations
@@ -29,12 +31,13 @@ from importlib.resources import files
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import lessons, progress
+from . import lessons, progress, user
 from .harnesses import labels
 from .store import LIVE_STATES, Swarm, coordinator_waiting, home, mentions, unread_for_coordinator
 
 BRIEF_LIMIT = 2000
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$")
+_POST_RE = re.compile(r"^/api/swarm/([^/]+)/(post|preview)/?$")
 _LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -139,25 +142,40 @@ class _Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:
+        """The board writes two things, both only for a page on this machine: the
+        coordinator's lessons and the user's own posts."""
         try:
+            path = urlsplit(self.path).path
+            match = _POST_RE.match(path)
             if not self._host_ok():
                 self._error(HTTPStatus.FORBIDDEN, "forbidden host")
-            elif urlsplit(self.path).path != "/api/lessons":
+            elif path != "/api/lessons" and not match:
                 self._error(HTTPStatus.NOT_FOUND, "not found")
             elif not getattr(self.server, "loopback_only", False) or self.headers.get("X-OpenSwarm") != "1":
-                self._error(HTTPStatus.FORBIDDEN, "lessons can be edited only from the board on this machine")
+                self._error(HTTPStatus.FORBIDDEN, "only the board on this machine can write")
             else:
                 size = int(self.headers.get("Content-Length") or 0)
-                data = json.loads(self.rfile.read(min(size, 4 * lessons.LIMIT)) or b"{}")
+                data = json.loads(self.rfile.read(min(size, 4 * max(lessons.LIMIT, user.MAX_TEXT))) or b"{}")
                 if not isinstance(data, dict) or not isinstance(data.get("text"), str):
                     self._error(HTTPStatus.BAD_REQUEST, "send {\"text\": \"...\"}")
                     return
                 try:
-                    text = lessons.write(data["text"])
+                    if match:
+                        swarm_id = unquote(match.group(1))
+                        if not _ID_RE.match(swarm_id) or ".." in swarm_id:
+                            raise LookupError(f"no swarm matches {swarm_id!r}")
+                        swarm = Swarm.find(swarm_id)
+                        out = (user.post(swarm, data["text"], str(data.get("channel") or "main"))
+                               if match.group(2) == "post" else user.preview(swarm, data["text"]))
+                    else:
+                        out = {"text": lessons.write(data["text"]), "limit": lessons.LIMIT}
+                except LookupError as exc:
+                    self._error(HTTPStatus.NOT_FOUND, str(exc))
+                    return
                 except ValueError as exc:
                     self._error(HTTPStatus.BAD_REQUEST, str(exc))
                     return
-                self._json(HTTPStatus.OK, {"text": text, "limit": lessons.LIMIT})
+                self._json(HTTPStatus.OK, out)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:

@@ -132,6 +132,14 @@ own folders) and search and read the web (`OPENSWARM_WORKER_ALLOW=web,run`, see
 - **Look inside a worker** when a report is unclear: open the board, click the worker,
   and read its steps (see [board.md](board.md)).
 
+## Joining in yourself
+
+You can post on the board too, as `user`: steer a worker directly, answer a question,
+or add a requirement. Workers treat your posts as coming before their briefs. Add
+`fyi @coordinator` when you change a worker's task, so the coordinator can adjust its
+plan without being woken. Workers may `@user` you with news or a question; they carry on
+without waiting, so answer only when you want to.
+
 ## Lessons
 
 The coordinator keeps notes on what it learned leading swarms, and reads them at the

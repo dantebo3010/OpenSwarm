@@ -27,7 +27,8 @@ if os.name == "nt":
 else:
     import fcntl
 
-RESERVED = {"all", "coordinator", "openswarm"}
+USER = "user"  # the person running the swarm, posting from the board or the command line
+RESERVED = {"all", "coordinator", "openswarm", USER}
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _MENTION_RE = re.compile(r"(?<![\w@#/.-])@([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
 _CHANNEL_MENTION_RE = re.compile(r"(?<![\w@#/.-])@#([A-Za-z][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])")
@@ -105,6 +106,34 @@ def unread_for_coordinator(member: dict[str, Any], messages: list[dict[str, Any]
     floor = member.get("last_read_seq", 0)
     return [m for m in messages if m["seq"] > floor and m["agent"] != "coordinator"
             and addressed_to("coordinator", m["text"], (), everything=True)]
+
+
+def check_channel(state: dict[str, Any], channel: str) -> str:
+    """``channel`` as stored (lower case, no ``#``), or ``ValueError`` if no one can post there."""
+    target = channel.lstrip("#").lower()
+    if target != MAIN:
+        info = state.get("channels", {}).get(target)
+        if info is None:
+            raise ValueError(f"no channel #{target} (see swarm{{action:'channel', op:'list'}})")
+        if info.get("archived"):
+            raise ValueError(f"#{target} is archived")
+    return target
+
+
+def delivery(state: dict[str, Any], author: str, text: str) -> dict[str, Any]:
+    """Who a post by ``author`` wakes, who it only informs (``fyi``), whether it is for the
+    user, and the names that match no one live."""
+    live = {n: m for n, m in state["members"].items() if m["state"] != "killed"}
+    wakes = sorted(n for n, m in live.items() if n != author
+                   and addressed_to(n, text, m.get("channels", []), m["role"] == "coordinator"))
+    fyi = sorted(n for n, m in live.items() if n != author and n not in wakes
+                 and addressed_to(n, text, m.get("channels", []), m["role"] == "coordinator", fyi=True))
+    named = mentions(text) | mentions(text, fyi=True)
+    unknown = sorted(n for n in named if n not in ("all", USER) and n not in live
+                     and not any(addressed_to(m, f"@{n}") for m in live))
+    unknown += sorted("#" + c for c in channel_mentions(text) | channel_mentions(text, fyi=True)
+                      if c not in state.get("channels", {}))
+    return {"wakes": wakes, "fyi": fyi, "to_user": author != USER and USER in named, "unknown": unknown}
 
 
 def channel_of(msg: dict[str, Any]) -> str:

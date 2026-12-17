@@ -272,3 +272,43 @@ def test_coordinator_hears_of_posts_it_missed(env, monkeypatch):
     assert f"#{seq}" in call(coord, "post_message", text="@w thanks")["for_you"]
     call(coord, "read_board")
     assert "for_you" not in call(coord, "swarm", action="status")
+
+
+def test_user_posts_wake_members_and_posts_to_user_wake_no_one(env, monkeypatch):
+    from openswarm import user
+    started = []
+    monkeypatch.setattr(user, "ensure_daemon", lambda swarm: started.append(swarm.id))
+    coord = server_mod.build_server()
+    out = call(coord, "swarm", action="add", title="test swarm", name="w", brief="x")
+    call(coord, "swarm", action="add", name="v", brief="y")
+    swarm = Swarm.find(out["swarm_id"])
+    for n in ("w", "v"):
+        swarm.update_member(n, state="waiting")
+    with pytest.raises(Exception, match="user"):
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "name": "user", "brief": "x"}))
+
+    sent = user.post(swarm, "@w please also cover the empty case. fyi @coordinator")
+    assert sent["wakes"] == ["w"] and sent["fyi"] == ["coordinator"] and started == [swarm.id]
+    msg = swarm.messages(0)[-1]
+    assert msg["agent"] == "user" and msg["seq"] == sent["seq"]
+    state = swarm.read_state()
+    assert wake_trigger("w", state["members"]["w"], swarm.messages(0)) == sent["seq"]
+    assert wake_trigger("v", state["members"]["v"], swarm.messages(0)) is None
+    assert "user" not in state["members"]
+
+    assert user.preview(swarm, "@v and @ghost")["unknown"] == ["ghost"]
+    assert user.post(swarm, "just a note")["wakes"] == [] and started == [swarm.id]  # wakes no one: no daemon
+    with pytest.raises(ValueError, match="empty"):
+        user.post(swarm, "   ")
+    with pytest.raises(ValueError, match="no channel"):
+        user.post(swarm, "@w hi", channel="nope")
+
+    worker = as_worker(monkeypatch, swarm, "w")
+    out = call(worker, "post_message", text="@user which edge cases matter most?")
+    assert out["wakes"] == [] and "do not wait" in out["user"] and "warning" not in out and "note" not in out
+    head = swarm.read_state()["head"]
+    for n in ("v", "coordinator"):
+        assert wake_trigger(n, dict(swarm.read_state()["members"][n], wake_mode="mentions"),
+                            swarm.messages(head - 1)) is None
+    out = call(worker, "post_message", text="@coordinator [done] fyi @user")
+    assert out["wakes"] == ["coordinator"] and "user" in out

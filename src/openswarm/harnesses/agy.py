@@ -98,6 +98,22 @@ class AgyBackend(Backend):
         "invoke_subagent": "agent", "manage_task": "plan",
     }
 
+    effort_hint = "none, low, medium, high, xhigh, max (a model id ending in -low, -medium, -high or -xhigh already sets it)"
+
+    @staticmethod
+    def _model_effort(model: str) -> str:
+        """The effort a suffixed model id such as ``gemini-x-high`` already carries."""
+        for level in ("low", "medium", "high", "xhigh"):
+            if model.endswith(f"-{level}"):
+                return level
+        return ""
+
+    def check_effort(self, model: str, effort: str) -> None:
+        fixed = self._model_effort(model)
+        if fixed and fixed != effort:
+            raise ValueError(f"agy model {model!r} already sets effort {fixed!r}: pass a model id without the "
+                             f"suffix with effort {effort!r}, or effort {fixed!r}")
+
     def executable(self) -> str:
         pinned = os.environ.get("OPENSWARM_AGY_BIN")
         return pinned if executable_file(pinned) else "agy"
@@ -189,6 +205,9 @@ class AgyBackend(Backend):
         # the first folder given with --add-dir instead of the worker's own.
         if member.get("model"):
             argv += ["--model", member["model"]]
+        effort = member.get("effort")
+        if effort and self._model_effort(member.get("model") or "") != effort:
+            argv += ["--effort", effort]  # a suffixed model id already carries its effort
         return Launch(argv, dict(os.environ), prompt_on_stdin=False)
 
     def hint(self, error):

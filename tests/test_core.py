@@ -666,3 +666,37 @@ def test_cli_post_as_user(tmp_path, monkeypatch, capsys):
     assert swarm.messages(0)[0] == {**swarm.messages(0)[0], "agent": "user", "text": "@w add a test. fyi @coordinator"}
     with pytest.raises(SystemExit, match="no channel"):
         cli.main(["post", swarm.id, "hi", "--channel", "nope"])
+
+
+def test_effort_per_harness(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_HOME", str(tmp_path / "gem"))
+    monkeypatch.setenv("OPENSWARM_WORKER_ALLOW", "web")
+    server = {"command": "/py", "args": [], "env": {}}
+    member = {"name": "w", "cwd": str(tmp_path), "model": "", "session_ready": False}
+    at = lambda cls, **kw: cls().launch(dict(member, **kw), server, tmp_path).argv  # noqa: E731
+
+    argv = at(ClaudeBackend, model="m", effort="high")
+    assert argv[argv.index("--effort") + 1] == "high" and "--effort" not in at(ClaudeBackend)
+    argv = at(CodexBackend, model="m", effort="high")
+    assert 'model_reasoning_effort="high"' in argv and argv[argv.index('model_reasoning_effort="high"') - 1] == "-c"
+    assert not any("reasoning" in a for a in at(CodexBackend))
+
+    at(DshBackend, model="p/m", effort="high")
+    assert json.loads((tmp_path / "dsh" / "w.cordis.yml").read_text())[-1] == {
+        "id": "agent-default-model", "config": {"provider": "p", "model": "m", "reasoningEffort": "high"}}
+    with pytest.raises(ValueError, match="with effort"):
+        DshBackend().check_effort("", "high")
+
+    # agy: a suffixed model id already carries the effort
+    argv = at(AgyBackend, model="gemini-x", effort="low")
+    assert argv[argv.index("--effort") + 1] == "low"
+    assert "--effort" not in at(AgyBackend, model="gemini-x-high", effort="high")
+    assert "--effort" not in at(AgyBackend, model="gemini-x-high")
+    assert at(AgyBackend, effort="low")[at(AgyBackend, effort="low").index("--effort") + 1] == "low"
+    with pytest.raises(ValueError, match="conflict|already sets"):
+        AgyBackend().check_effort("gemini-x-high", "low")
+    AgyBackend().check_effort("gemini-x-high", "high")
+    AgyBackend().check_effort("gemini-x", "high")
+
+    assert all(be.effort_hint for be in (ClaudeBackend(), CodexBackend(), AgyBackend(), DshBackend()))
+    assert "high" in ClaudeBackend().describe("claude", {"model": "m", "effort": "high"})

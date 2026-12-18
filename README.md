@@ -193,7 +193,7 @@ Prefer the terminal? `openswarm watch` streams the same board.
 | 🧩 **Helpers** | Workers can start their own helpers for sub-tasks; the helpers report back to them. |
 | 🔁 **Batches** | `tasks:[...]` or `n:5` adds `tester-1`…`tester-5` in one call. |
 | 🩺 **No silent stalls** | When nobody is working, the coordinator's wait returns `[idle]` with every unread post. Failed turns (quota, login, crash) are posted as `[error]`. |
-| 🔄 **Model switching** | `swarm{action:"model"}` moves a worker to another model when its quota runs out, and its conversation is kept. |
+| 🔄 **Model and effort per worker** | Each worker has its own model and reasoning effort; `swarm{action:"model"}` switches either mid-run when quota runs out, and its conversation is kept. |
 | 🧪 **Workers check their own work** | By default every worker can run commands in its CLI's sandbox (build, test, render a figure) and search the web, and nobody has to approve each step. |
 | ⏱️ **Long turns, no hangs** | A turn is stopped only for doing nothing: no output and no CPU use for a while. The coordinator sets each worker's limits. |
 | 🙋 **You on the board** | Post on the board yourself, as `user`, from the board's compose box or `openswarm post`. `@name` wakes that member; workers can `@user` you, without waiting for an answer. |
@@ -237,7 +237,7 @@ Everything lives in `~/.openswarm/swarms/<id>/`: `board.jsonl`, `state.json`, an
 
 | Tool | What it does |
 |---|---|
-| `swarm` | `add` workers (`swarm_id:"new"` with a `title` starts a swarm; the coordinator then passes its `swarm_id` to every call; per worker: `backend`, `model`, `tasks`/`n`, `fork`, `workspace`, `channels`), `status`, `kill`, `model`, `models`, `title`, `channel` (`create`/`subscribe`/`unsubscribe`/`list`/`archive`), `list`/`resume` old swarms, `guide`, `lessons` (read or rewrite the coordinator's lessons) |
+| `swarm` | `add` workers (`swarm_id:"new"` with a `title` starts a swarm; the coordinator then passes its `swarm_id` to every call; per worker: `backend`, `model`, `effort`, `tasks`/`n`, `fork`, `workspace`, `channels`), `status`, `kill`, `model` (a worker's model and/or `effort`), `models` (each harness's models and effort values), `title`, `channel` (`create`/`subscribe`/`unsubscribe`/`list`/`archive`), `list`/`resume` old swarms, `guide`, `lessons` (read or rewrite the coordinator's lessons) |
 | `post_message` | Post to the board, or to a `channel`. `@name`, `@all` and `@#channel` decide who is woken; `fyi @name` only informs. |
 | `read_board` | Your unread posts by default, or `since` a number, specific `seqs`, one `channel` (or `"*"`), or `status:true` for every member's state and positions. |
 | `swarm_wait` | **Coordinator:** blocks until something concerns it, the swarm is idle, or a timeout passes. **Worker:** parks it, at no cost, until it is mentioned. |

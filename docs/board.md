@@ -23,7 +23,8 @@ What it shows:
   and one for it has been unread for two minutes, while workers are still live: tell it
   to go on in your chat with it.
 - **Right:** the team. A working member's row shows what it is doing right now, for
-  example "Run pytest -q".
+  example "Run pytest -q"; a parked one shows its tool and, when set, its reasoning
+  effort.
 - **Lessons** (above the settings): what the coordinator learned in earlier swarms and
   reads at the start of each new one. Edit them here; earlier versions are kept in
   `~/.openswarm/lessons-history/`.
@@ -34,7 +35,7 @@ What it shows:
 
 Click a worker in the team list. A panel opens with:
 
-- its tool, model, task and last error;
+- its tool, model, reasoning effort, task and last error;
 - a speed card: its output speed (output tokens per second), how long it has run, and
   the input and output tokens it used. Only time inside turns counts, so waiting does
   not lower the speed, which makes it a fair way to compare workers and models. Input

@@ -63,6 +63,8 @@ class CodexBackend(Backend):
             return pinned
         return newest(cls.candidates(), "codex")
 
+    effort_hint = "low, medium, high, xhigh (what the model accepts)"
+
     def inside(self) -> bool:
         return any(k.startswith("CODEX_") for k in os.environ)
 
@@ -88,6 +90,8 @@ class CodexBackend(Backend):
                 argv += ["--add-dir", folder]
         if member.get("model"):
             argv += ["-m", member["model"]]
+        if member.get("effort"):
+            argv += ["-c", f"model_reasoning_effort={_toml_str(member['effort'])}"]
         if member.get("session_ready"):
             argv += ["resume", member["session"]]
         elif member.get("fork_session"):

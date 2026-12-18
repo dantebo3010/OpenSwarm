@@ -372,3 +372,44 @@ def test_a_worker_stays_in_its_own_swarm(env, monkeypatch):
     with pytest.raises(Exception, match="own swarm"):
         asyncio.run(worker.call_tool("swarm", {"action": "status", "swarm_id": other}))
     assert call(worker, "swarm", action="status")["swarm_id"] == first
+
+
+def test_effort_in_add_model_and_status(env, monkeypatch):
+    from openswarm.harnesses import DshBackend
+    monkeypatch.setattr(DshBackend, "models", lambda self: [])  # any provider/model, whatever this machine has
+    coord = server_mod.build_server()
+    out = call(coord, "swarm", action="add", title="effort", name="writer", backend="claude", model="sonnet",
+               effort="HIGH", brief="x")
+    swarm = Swarm.find(out["swarm_id"])
+    assert swarm.read_state()["members"]["writer"]["effort"] == "high"
+    status = call(coord, "swarm", action="status")
+    row = [m for m in status["members"] if m["name"] == "writer"][0]
+    assert row["model"] == "sonnet" and row["effort"] == "high"
+    models = call(coord, "swarm", action="models")
+    hints = {b["backend"]: b.get("effort") for b in models["backends"]}
+    assert all(hints[b] for b in ("claude", "codex", "dsh", "agy"))
+
+    out = call(coord, "swarm", action="model", name="writer", effort="low")  # effort alone keeps the model
+    assert out["model"] == "sonnet" and out["effort"] == "low"
+    out = call(coord, "swarm", action="model", name="writer", effort="")
+    assert out["effort"] == "" and swarm.read_state()["members"]["writer"]["model"] == "sonnet"
+    with pytest.raises(Exception, match="model or effort"):
+        asyncio.run(coord.call_tool("swarm", {"action": "model", "swarm_id": swarm.id, "name": "writer"}))
+
+    # harness rules run on add and on a later switch
+    out = call(coord, "swarm", action="add", name="neon", backend="agy", model="gemini-x", effort="low",
+               brief="y")
+    assert swarm.read_state()["members"]["neon"]["effort"] == "low"
+    with pytest.raises(Exception, match="already sets"):
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "swarm_id": swarm.id, "name": "n2", "backend": "agy",
+                                              "model": "gemini-x-high", "effort": "low", "brief": "z"}))
+    with pytest.raises(Exception, match="already sets"):
+        asyncio.run(coord.call_tool("swarm", {"action": "model", "swarm_id": swarm.id, "name": "neon",
+                                              "model": "gemini-x-high"}))  # the old effort would conflict
+    with pytest.raises(Exception, match="with effort"):  # dsh sets the effort on the model
+        asyncio.run(coord.call_tool("swarm", {"action": "add", "swarm_id": swarm.id, "name": "d", "backend": "dsh",
+                                              "effort": "high", "brief": "w"}))
+    out = call(coord, "swarm", action="add", name="d", backend="dsh", model="p/m", effort="high", brief="w")
+    assert swarm.read_state()["members"]["d"]["effort"] == "high"
+    d = [m for m in call(coord, "swarm", action="status")["members"] if m["name"] == "d"][0]
+    assert d["model"] == "p/m" and d["effort"] == "high"

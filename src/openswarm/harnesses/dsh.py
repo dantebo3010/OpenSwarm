@@ -71,6 +71,7 @@ class DshBackend(Backend):
     binary = "dsh"
     can_fork = False  # headless dsh refuses forked sessions
     model_hint = "provider/model as configured in dsh (see `models`)"
+    effort_hint = "the ids the model lists (e.g. low, medium, high); needs model"
 
     @staticmethod
     def split_model(model: str) -> tuple[str, str]:
@@ -93,6 +94,11 @@ class DshBackend(Backend):
             found = []
         _models_cache = (now, found)
         return found
+
+    def check_effort(self, model: str, effort: str) -> None:
+        if not model:
+            raise ValueError("dsh sets the reasoning effort on the model: pass model (provider/model) "
+                             "together with effort")
 
     def check_model(self, model: str) -> None:
         self.split_model(model)
@@ -123,7 +129,10 @@ class DshBackend(Backend):
         layers: list[dict[str, Any]] = [{"insert": [entry]}, {"id": "credentials", "disabled": False}]
         if member.get("model"):
             provider, name = self.split_model(member["model"])
-            layers.append({"id": "agent-default-model", "config": {"provider": provider, "model": name}})
+            config = {"provider": provider, "model": name}
+            if member.get("effort"):
+                config["reasoningEffort"] = member["effort"]
+            layers.append({"id": "agent-default-model", "config": config})
         patch.write_text(json.dumps(layers, indent=1), encoding="utf-8")  # JSON is valid YAML
         mode = "danger-full-access" if worker_mode() == "full" else "workspace-write"
         argv = self._base() + ["--profile", "headless", "--patch", str(patch), "--json",

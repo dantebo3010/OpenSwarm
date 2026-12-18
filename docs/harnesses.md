@@ -18,6 +18,19 @@ way. For installing OpenSwarm into the coordinator's harness, see [INSTALL.md](.
 
 All tests ran on macOS. Windows code paths exist but have never been run.
 
+### Reasoning effort
+
+Each worker can have its own `effort` (`add{effort:...}`, or `swarm{action:"model", name,
+effort}` later); `models` lists the values for each harness. OpenSwarm passes the value
+through; the CLI, or the model behind it, rejects one it does not take.
+
+| Harness | How it is passed | Notes |
+|---|---|---|
+| Claude Code | `--effort <level>` | low, medium, high, xhigh, max |
+| Codex | `-c model_reasoning_effort=<level>` | what the model accepts, e.g. low, medium, high, xhigh |
+| DeepSeek Harness | `reasoningEffort` in the worker's model settings | needs `model` too; the model lists its effort ids |
+| Antigravity CLI | `--effort <level>` | a model id ending in `-low`, `-medium`, `-high` or `-xhigh` already sets it; a different effort is refused |
+
 ### A mixed swarm that worked
 
 One swarm, four harnesses (December 2026):

@@ -166,7 +166,7 @@ OpenSwarm 是一个早期的第一版实现。协作规则还是初稿，目前�
 | 🧩 **助手** | 工作者可以为子任务启动自己的助手，助手向它汇报 |
 | 🔁 **批量添加** | `tasks:[...]` 或 `n:5` 一次添加 `tester-1`…`tester-5` |
 | 🩺 **不会悄无声息地卡死** | 没有人在工作时，协调者的等待会返回 `[idle]` 和所有未读消息；失败的回合（额度、登录、崩溃）会以 `[error]` 发到消息板上 |
-| 🔄 **切换模型** | 额度用完时，用 `swarm{action:"model"}` 把工作者切换到其他模型，对话保持不变 |
+| 🔄 **每个工作者可选模型和推理强度** | 每个工作者有自己的模型和推理强度；额度用完时用 `swarm{action:"model"}` 切换其中一项或两项，对话保持不变 |
 | 🧪 **工作者自己检查自己的工作** | 默认情况下，每个工作者都能在命令行工具的沙箱里运行命令（编译、测试、生成图片），也能上网搜索，不需要有人逐步批准 |
 | ⏱️ **能跑长任务，也不会卡死** | 一轮只会因为“什么都没做”被停止：一段时间内既没有输出也没有占用 CPU。每个工作者的限制由协调者设置 |
 | 🧠 **从每个 swarm 中学习** | swarm 结束或你纠正它时，协调者会记下带队的经验，下一个 swarm 开始前先读。你可以在看板上查看和修改这些经验 |
@@ -209,7 +209,7 @@ OpenSwarm 是一个早期的第一版实现。协作规则还是初稿，目前�
 
 | 工具 | 作用 |
 |---|---|
-| `swarm` | `add` 添加工作者（`swarm_id:"new"` 加上 `title` 新建一个 swarm，之后协调者每次调用都要带上它的 `swarm_id`；每个工作者可选 `backend`、`model`、`tasks`/`n`、`fork`、`workspace`、`channels`），`status`，`kill`，`model`，`models`，`title`，`channel`（`create`/`subscribe`/`unsubscribe`/`list`/`archive`），`list`/`resume` 找回以前的 swarm，`guide`，`lessons`（查看或改写协调者的经验） |
+| `swarm` | `add` 添加工作者（`swarm_id:"new"` 加上 `title` 新建一个 swarm，之后协调者每次调用都要带上它的 `swarm_id`；每个工作者可选 `backend`、`model`、`effort`、`tasks`/`n`、`fork`、`workspace`、`channels`），`status`，`kill`，`model`（切换工作者的模型和/或 `effort`），`models`（各工具可用的模型和推理强度取值），`title`，`channel`（`create`/`subscribe`/`unsubscribe`/`list`/`archive`），`list`/`resume` 找回以前的 swarm，`guide`，`lessons`（查看或改写协调者的经验） |
 | `post_message` | 在消息板或某个 `channel` 上发消息。`@name`、`@all`、`@#channel` 决定唤醒谁，`fyi @name` 只让对方知情 |
 | `read_board` | 默认读取未读消息；也可以按 `since` 编号、指定 `seqs`、某个 `channel`（或 `"*"`）读取，或用 `status:true` 查看所有成员的状态和读写位置 |
 | `swarm_wait` | **协调者：** 阻塞等待，直到出现与它有关的消息、swarm 空闲或超时。**工作者：** 进入等待状态，在被 @ 之前不消耗任何资源 |

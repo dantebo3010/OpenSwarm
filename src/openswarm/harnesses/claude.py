@@ -98,6 +98,8 @@ class ClaudeBackend(Backend):
     def coordinator_session(self) -> str | None:
         return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
 
+    effort_hint = "low, medium, high, xhigh, max"
+
     def hint(self, error):
         if re.search(r"does not support|not supported|unrecognized model|upgrade to", error, re.I):
             return ("This Claude Code is too old for the model. Set OPENSWARM_CLAUDE_BIN to a newer `claude` "
@@ -133,6 +135,8 @@ class ClaudeBackend(Backend):
             argv += ["--add-dir", shared]  # read the main checkout and the other workers' workspaces
         if member.get("model"):
             argv += ["--model", member["model"]]
+        if member.get("effort"):
+            argv += ["--effort", member["effort"]]
         return Launch(argv, self._env(), updates)
 
     @staticmethod

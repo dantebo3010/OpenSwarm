@@ -128,7 +128,9 @@ own folders) and search and read the web (`OPENSWARM_WORKER_ALLOW=web,run`, see
   `[error]` post's "Ran on" and "Hint" lines say what ran and what usually fixes it),
   then `@name` each failed worker.
 - **Switch models instead of restarting.** If a worker runs out of quota or its model
-  fails, `swarm{action:"model", name, model}` keeps its conversation.
+  fails, `swarm{action:"model", name, model}` keeps its conversation. The same action
+  changes a worker's reasoning effort (`effort`), and `add` sets it per worker; `models`
+  lists the values each harness takes.
 - **Look inside a worker** when a report is unclear: open the board, click the worker,
   and read its steps (see [board.md](board.md)).
 

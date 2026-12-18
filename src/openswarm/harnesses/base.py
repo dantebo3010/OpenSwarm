@@ -215,6 +215,7 @@ class Backend:
     binary = ""
     can_fork = True        # can a worker start from another session's conversation?
     model_hint = "the CLI's own model name"
+    effort_hint = ""       # the reasoning effort values this CLI takes, for `models`; empty: none to set
     tool_kinds: dict[str, str] = {}  # this CLI's tool names, as progress step kinds
 
     # ---- finding the CLI --------------------------------------------------
@@ -240,6 +241,9 @@ class Backend:
     def check_model(self, model: str) -> None:
         """Raise ``ValueError`` when ``model`` is not written the way this CLI takes it."""
 
+    def check_effort(self, model: str, effort: str) -> None:
+        """Raise ``ValueError`` when this CLI cannot run ``model`` at reasoning ``effort``."""
+
     def models(self) -> list[str]:
         """The models this CLI has here, when it can say; empty when unknown."""
         return []
@@ -256,7 +260,8 @@ class Backend:
         """Which program and model a turn ran on, for error reports."""
         name = self.label or program
         version = f" {version_text(cli_version(program))} at {program}" if self.label else ""
-        return f"{name}{version}, model {member.get('model') or 'CLI default'}"
+        effort = f", effort {member['effort']}" if member.get("effort") else ""
+        return f"{name}{version}, model {member.get('model') or 'CLI default'}{effort}"
 
     def hint(self, error: str) -> str:
         """Advice to add to an error report, when the error is a known kind."""

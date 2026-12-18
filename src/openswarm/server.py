@@ -343,16 +343,19 @@ def build_server() -> FastMCP:
               n: int | None = None, fork: str | None = None, workspace: str | None = None,
               channels: list[str] | None = None, op: str | None = None, channel: str | None = None,
               topic: str | None = None, title: str | None = None, swarm_id: str | None = None,
-              limits: dict[str, float] | None = None, text: str | None = None) -> str:
+              limits: dict[str, float] | None = None, text: str | None = None,
+              effort: str | None = None) -> str:
         """Manage the swarm. Actions:
         `swarm_id`: the swarm to act on (from add or list). The coordinator passes it to every
         action except list, models, guide and lessons; add with swarm_id "new" and a title
         starts a new swarm. Workers act on their own swarm and leave it out.
-        - add{name, brief, title?, backend?, model?, cwd?, tasks?, n?, fork?, workspace?, channels?, limits?}:
+        - add{name, brief, title?, backend?, model?, effort?, cwd?, tasks?, n?, fork?, workspace?, channels?, limits?}:
           start a worker in its own agent session. The brief is posted on the board as
           "@name <brief>" and is everything the worker knows: what it owns, what it must not
           touch, what done looks like, and to post "@coordinator [done] ..." when finished.
           backend: a harness from `models` (default: the harness you run in).
+          effort: the worker's reasoning effort, in the values `models` lists for its backend
+          (default: the CLI's own).
           tasks: one slice per worker -> name-1..name-k (brief is the shared part); n: k copies.
           fork: "<member>" or "coordinator" to start from that conversation instead of cold.
           workspace: "inherit" (default, shared checkout) | "worktree" | "clone" for authors
@@ -363,7 +366,8 @@ def build_server() -> FastMCP:
           max_minutes} (see `limits`).
         - status: members, their state (starting/working/waiting/killed), turns, positions.
         - kill{name}: stop a worker (or a whole name-N group) for good.
-        - model{name, model}: switch a worker's model from its next turn (e.g. after quota).
+        - model{name, model?, effort?}: switch a worker's model and/or reasoning effort from its
+          next turn (e.g. after quota); effort "" goes back to the CLI's default.
         - models: available worker CLIs and what each worker runs.
         - limits{name, limits?}: a turn is never stopped for being long, only for doing
           nothing. After stall_minutes (default 20) without output or CPU use you get a
@@ -404,8 +408,8 @@ def build_server() -> FastMCP:
             return _json({"status": "saved", "characters": len(saved), "path": str(lessons.path()),
                           "note": "earlier versions are kept in " + str(lessons.history())})
         if action == "add":
-            out = _add(current, name, brief, title, backend, model, cwd, tasks, n, fork, workspace, channels,
-                       watchdog.clean(limits))
+            out = _add(current, name, brief, title, backend, model, effort, cwd, tasks, n, fork, workspace,
+                       channels, watchdog.clean(limits))
         elif current is None:
             raise ValueError(f"unknown action {action!r}")
         elif action == "resume":
@@ -422,7 +426,7 @@ def build_server() -> FastMCP:
         elif action == "kill":
             out = _kill(current, name)
         elif action == "model":
-            out = _set_model(current, name, model)
+            out = _set_model(current, name, model, effort)
         elif action == "limits":
             out = _limits(current, name, limits)
         elif action == "channel":
@@ -465,9 +469,9 @@ def build_server() -> FastMCP:
             result["note"] = f"their workspaces are kept (merge their branches, then delete): {', '.join(kept)}"
         return _json(result)
 
-    def _set_model(swarm: Swarm, name: str | None, model: str | None) -> str:
-        if not model:
-            raise ValueError("model is required (see action 'models')")
+    def _set_model(swarm: Swarm, name: str | None, model: str | None, effort: str | None = None) -> str:
+        if not model and effort is None:
+            raise ValueError("model or effort is required (see action 'models')")
         if not name or name == session.member:
             if not session.is_worker:
                 raise ValueError("the coordinator runs in your own harness: switch its model there")
@@ -475,13 +479,21 @@ def build_server() -> FastMCP:
         with swarm.edit() as state:
             names = _targets(state, name)
             for k in names:
-                be = BACKENDS.get(state["members"][k]["backend"])
+                member = state["members"][k]
+                be = BACKENDS.get(member["backend"])
+                new_model = model or member.get("model", "")
+                new_effort = member.get("effort", "") if effort is None else effort.strip().lower()
                 if be is not None:
-                    be.check_model(model)
-                state["members"][k]["model"] = model
+                    if model:
+                        be.check_model(new_model)
+                    if new_effort:
+                        be.check_effort(new_model, new_effort)
+                member["model"], member["effort"] = new_model, new_effort
+            first = state["members"][names[0]]
+            result = {"status": "switched", "names": names, "model": first["model"], "effort": first["effort"],
+                      "note": "applies from each worker's next turn; its conversation is kept"}
         ensure_daemon(swarm)
-        return _json({"status": "switched", "names": names, "model": model,
-                      "note": "applies from each worker's next turn; its conversation is kept"})
+        return _json(result)
 
     def _limits(swarm: Swarm, name: str | None, raw: dict[str, Any] | None) -> str:
         new = watchdog.clean(raw)
@@ -501,6 +513,8 @@ def build_server() -> FastMCP:
         for key, be in BACKENDS.items():
             row = {"backend": key, "name": be.label or key, "available": be.available(), "fork": be.can_fork,
                    "model_format": be.model_hint}
+            if be.effort_hint:
+                row["effort"] = be.effort_hint
             known = be.models() if row["available"] else []
             if known:
                 row["models"] = known
@@ -557,7 +571,7 @@ def build_server() -> FastMCP:
                       "note": "sees new posts from now on; read_board{channel} for the history"})
 
     def _add(swarm: Swarm | None, name: str | None, brief: str | None, title: str | None, backend: str | None,
-             model: str | None,
+             model: str | None, effort: str | None,
              cwd: str | None,
              tasks: list[str] | None, n: int | None, fork: str | None, ws: str | None,
              channels: list[str] | None, worker_limits: dict[str, float] | None = None) -> str:
@@ -611,8 +625,11 @@ def build_server() -> FastMCP:
             raise ValueError(be.missing())
         if fork and not be.can_fork:
             raise ValueError(f"{be.label or backend} workers cannot be forked")
+        effort = (effort or "").strip().lower()
         if model:
             be.check_model(model)
+        if effort:
+            be.check_effort(model or "", effort)
 
         if channels is None and session.is_worker:
             channels = list(me.get("channels", []))
@@ -636,7 +653,7 @@ def build_server() -> FastMCP:
             with swarm.edit() as st:
                 seq = swarm.append(st, session.member, f"@{worker} {text}", chans[0] if chans else MAIN)
                 st["members"][worker] = {
-                    "role": "worker", "backend": backend, "model": model or "", "cwd": work_dir,
+                    "role": "worker", "backend": backend, "model": model or "", "effort": effort, "cwd": work_dir,
                     "state": "starting", "brief": text, "brief_seq": seq, "turns": 0,
                     "last_read_seq": seq, "last_woken_seq": seq, "last_post_seq": 0,
                     "wake_mode": "mentions", "wait_since": 0, "added": time.strftime("%H:%M:%S"),
@@ -688,7 +705,8 @@ def build_server() -> FastMCP:
             if m.get("last_post_time"):
                 row["last_post_time"] = m["last_post_time"]
             if m["role"] == "worker":
-                row.update(backend=m["backend"], model=m.get("model") or "(default)", turns=m.get("turns", 0),
+                row.update(backend=m["backend"], model=m.get("model") or "(default)",
+                           **({"effort": m["effort"]} if m.get("effort") else {}), turns=m.get("turns", 0),
                            wake_mode=m.get("wake_mode", "mentions"), wait_since=m.get("wait_since", 0))
                 for key in ("parent", "channels", "branch"):
                     if m.get(key):

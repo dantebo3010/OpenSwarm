@@ -303,6 +303,7 @@ shows up outside the package.
 | `tool_kinds` | This CLI's tool names as step kinds (`"run_command": "run"`) | none |
 | `available()`, `missing()` | Whether the CLI can run here, and what to tell the user if not | `binary` on PATH |
 | `check_model(model)` | Raise `ValueError` for a model the CLI cannot take | accepts anything |
+| `check_effort(model, effort)`, `effort_hint` | Raise `ValueError` for a reasoning effort the CLI cannot run with that model; the values shown by `models` | accepts anything; none |
 | `inside()`, `coordinator_session()` | Whether this server runs inside the harness, and its session id (for `fork:"coordinator"`) | no |
 | `can_fork`, `model_hint` | Shown by `swarm{action:"models"}` | `True`, "the CLI's own model name" |
 | `describe()`, `hint(error)` | The "Ran on" and "Hint" lines of an `[error]` post | program and model; none |

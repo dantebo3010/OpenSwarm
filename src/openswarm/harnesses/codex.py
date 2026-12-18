@@ -63,6 +63,7 @@ class CodexBackend(Backend):
             return pinned
         return newest(cls.candidates(), "codex")
 
+    efforts = ("low", "medium", "high", "xhigh")
     effort_hint = "low, medium, high, xhigh (what the model accepts)"
 
     def inside(self) -> bool:

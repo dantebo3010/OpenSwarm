@@ -21,12 +21,13 @@ from typing import Any
 
 from . import progress, prompts, watchdog
 from .harnesses import BACKENDS, PROMPT_ARG, Backend, TurnResult
-from .store import LIVE_STATES, MAIN, Swarm, try_lock, wake_trigger
+from .store import LIVE_STATES, MAIN, MAX_POST, USER, Swarm, addressed_to, try_lock, wake_trigger
 
 POLL_SECONDS = 0.5
 IDLE_EXIT_SECONDS = 15 * 60
 KILL_GRACE_SECONDS = 10
 LAST_REPLY_CHARS = 600  # how much of a silent turn's last reply its boss is shown
+STOPPED_BY_USER = "stopped by the user"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -48,6 +49,7 @@ class Turn:
     stop_reason: str = ""
     watch: watchdog.Watch | None = None
     head: int = 0  # the board's head when the turn started
+    user_channel: str | None = None  # the channel of the user's post this turn answers, if any
 
 
 def _alive(pid: int | None) -> bool:
@@ -119,6 +121,29 @@ def ensure_daemon(swarm: Swarm) -> None:
     log.close()
 
 
+def stop_daemon(swarm: Swarm, timeout: float = 15.0) -> bool:
+    """Ask the swarm's daemon to exit (it ends the running turns first) and wait for it.
+    True once no daemon runs."""
+    deadline = time.time() + timeout
+    signalled = False
+    while daemon_running(swarm):
+        if not signalled:
+            try:  # a daemon that has just started may not have written its pid yet
+                os.kill(int((swarm.dir / "daemon.pid").read_text().strip()), signal.SIGTERM)
+                signalled = True
+            except (OSError, ValueError):
+                pass
+        if time.time() > deadline:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def _boss(member: dict[str, Any]) -> str:
+    """Whom a worker reports to: the coordinator, the worker that added it, or the user."""
+    return member.get("parent") or "coordinator"
+
+
 def _neutralize(text: str) -> str:
     """Error text quoted on the board must not @mention anyone."""
     return text.replace("@", "@​")
@@ -138,6 +163,8 @@ class Daemon:
     # ---- main loop ---------------------------------------------------------
 
     def run(self) -> None:
+        if not self.swarm.state_path.exists():
+            return  # the swarm was deleted
         lock = try_lock(self.swarm.dir / "daemon.lock")
         if lock is None:
             return  # another daemon owns this swarm
@@ -181,7 +208,8 @@ class Daemon:
                 if member["role"] == "worker" and member["state"] == "working":
                     if _alive(member.get("pid")):
                         _terminate(member["pid"])
-                    member.update(state="waiting", pid=None, interrupted=True)
+                    # a turn the user asked to stop stays stopped
+                    member.update(state="waiting", pid=None, interrupted=not member.get("stop"), stop=False)
 
     def pending(self) -> bool:
         state = self.swarm.read_state()
@@ -214,9 +242,13 @@ class Daemon:
                 self.finish(name, turn)
             elif turn.stopped_at is not None and now - turn.stopped_at > KILL_GRACE_SECONDS:
                 _terminate(turn.proc.pid, force=True)
+        state = self.swarm.read_state()
+        for name, turn in self.turns.items():
+            if state["members"][name].get("stop") and turn.stopped_at is None:
+                turn.stopped_at, turn.stop_reason = now, STOPPED_BY_USER
+                _terminate(turn.proc.pid)
         if self.turns:
             self.watch_turns(now)
-        state = self.swarm.read_state()
         if state["head"] != self.last_head:
             self.last_head = state["head"]
             self.last_activity = time.time()
@@ -272,11 +304,14 @@ class Daemon:
         what = last.get("label") or last.get("text") or last.get("tool") or ""
         step = f"{last.get('kind', 'step')} {what}".strip() if last else "none recorded"
         grace = watchdog.span(watchdog.effective(member)["grace_minutes"] * 60)
-        boss = member.get("parent") or "coordinator"
+        boss = _boss(member)
         text = (f"@{boss} [stalled] {name} has shown no output and no CPU use for {quiet_for}. Last step: "
-                f"{_neutralize(step)}. It will be stopped in {grace} unless it becomes active again. If it is "
-                f'working (a long job that prints nothing), give it room: swarm{{action:"limits", name:"{name}", '
-                f'limits:{{"stall_minutes": 60}}}}; if it is stuck, let it be stopped.')
+                f"{_neutralize(step)}. It will be stopped in {grace} unless it becomes active again. ")
+        if boss == USER:
+            text += "Stop it on the board if it is stuck; its conversation is kept either way."
+        else:
+            text += (f'If it is working (a long job that prints nothing), give it room: swarm{{action:"limits", '
+                     f'name:"{name}", limits:{{"stall_minutes": 60}}}}; if it is stuck, let it be stopped.')
         with self.swarm.edit() as st:
             m = st["members"].get(name)
             if m is not None:
@@ -290,8 +325,20 @@ class Daemon:
         channels = member.get("channels") or []
         if channels:
             extras += prompts.CHANNEL_NOTE.format(channels=", ".join("#" + c for c in channels), home=channels[0])
-        return prompts.WORKER_RULES.format(name=name, title=state["title"], boss=member.get("parent") or "coordinator",
-                                           seq=member["brief_seq"], brief=member["brief"], extras=extras)
+        return prompts.worker_rules(name=name, title=state["title"], boss=_boss(member), seq=member["brief_seq"],
+                                    brief=member["brief"], extras=extras)
+
+    def answers_user(self, name: str, member: dict[str, Any], head: int) -> str | None:
+        """The channel of the latest post by the user to ``name`` among those a turn starting
+        now answers, or ``None``."""
+        if member.get("session_ready"):
+            floor = max(member.get("wait_since", 0), member.get("last_read_seq", 0), member.get("last_woken_seq", 0))
+        else:  # the first turn answers the brief and everything since
+            floor = member.get("brief_seq", 1) - 1
+        channels = member.get("channels", [])
+        asked = [m for m in self.swarm.messages(floor)
+                 if m["agent"] == USER and m["seq"] <= head and addressed_to(name, m["text"], channels)]
+        return (asked[-1].get("channel") or MAIN) if asked else None
 
     def start(self, name: str, member: dict[str, Any], state: dict[str, Any]) -> None:
         if not member.get("session_ready"):
@@ -336,7 +383,7 @@ class Daemon:
                 m.update(turns=turn_no, error=str(exc), interrupted=False)
                 if m["state"] != "killed":
                     m["state"] = "waiting"
-                seq = self.swarm.append(st, "openswarm", f"@{m.get('parent') or 'coordinator'} [error] {name} "
+                seq = self.swarm.append(st, "openswarm", f"@{_boss(m)} [error] {name} "
                                                          f"could not start: {_neutralize(str(exc))}")
                 m["last_woken_seq"] = seq
             return
@@ -345,11 +392,13 @@ class Daemon:
             if m["state"] == "killed":
                 _terminate(proc.pid)
                 return
-            m.update(state="working", pid=proc.pid, interrupted=False, last_woken_seq=st["head"],
+            user_channel = self.answers_user(name, m, st["head"])
+            m.update(state="working", pid=proc.pid, interrupted=False, last_woken_seq=st["head"], stop=False,
                      turn_started=time.strftime("%H:%M:%S"), **launch.member_updates)
             head = st["head"]
         started = time.time()
-        self.turns[name] = Turn(proc, out_path, err_path, started, runtime, watch=watchdog.Watch(started), head=head)
+        self.turns[name] = Turn(proc, out_path, err_path, started, runtime, watch=watchdog.Watch(started), head=head,
+                                user_channel=user_channel)
         self.last_activity = time.time()
 
     def finish(self, name: str, turn: Turn) -> None:
@@ -362,27 +411,40 @@ class Daemon:
             result = self.backends[member["backend"]].parse(stdout, stderr, turn.proc.returncode)
             if turn.stopped_at is not None:
                 result = TurnResult(False, result.session, result.final, f"stopped: {turn.stop_reason}")
-            member.update(pid=None, turns=member.get("turns", 0) + 1, error="" if result.ok else result.error,
-                          stalled_since=None)
+            by_user = turn.stop_reason == STOPPED_BY_USER
+            member.update(pid=None, turns=member.get("turns", 0) + 1, stop=False, stalled_since=None,
+                          error="" if result.ok or by_user else result.error)
             if result.session:
                 member["session"] = result.session
             if result.ok:
                 member["session_ready"] = True
-            # A turn that posted nothing leaves its boss nothing to go on, so keep what the worker
-            # said last; the boss sees it when the swarm goes idle.
+            channel = (member.get("channels") or [MAIN])[0]
             silent = result.ok and member.get("last_post_seq", 0) <= turn.head
-            if silent and result.final.strip():
-                member["last_reply"] = result.final.strip()[:LAST_REPLY_CHARS]
-            else:
-                member.pop("last_reply", None)
+            reply = result.final.strip() if silent else ""
+            member.pop("last_reply", None)
+            if reply and turn.user_channel and member["state"] != "killed":
+                # The user asked and would see nothing: post the worker's own answer for it.
+                self.swarm.append(state, name, "@user " + _neutralize(reply)[:MAX_POST], turn.user_channel)
+            if reply and _boss(member) != USER:
+                # A turn that posted nothing leaves its boss nothing to go on, so keep what the worker
+                # said last; the boss sees it when the swarm goes idle.
+                member["last_reply"] = reply[:LAST_REPLY_CHARS]
             if member["state"] == "killed":
                 return
             member["state"] = "waiting"
             if not result.ok:
-                boss = member.get("parent") or "coordinator"
-                channel = (member.get("channels") or [MAIN])[0]
+                boss = _boss(member)
                 backend = self.backends[member["backend"]]
-                if turn.stopped_at is not None:
+                kept = ("Its conversation is kept: mention it to continue." if member.get("session_ready") else
+                        "It had no conversation yet: mention it to start again from its task.")
+                if by_user:
+                    text = (f"[stopped] {name}'s turn was stopped by the user. {kept}"
+                            + ("" if boss == USER else f" fyi @{boss}"))
+                    member["last_woken_seq"] = self.swarm.append(state, "openswarm", text, channel)
+                    return
+                if turn.stopped_at is not None and boss == USER:
+                    hint = f"{kept} For long jobs, ask it to run them in the background with a log and check back."
+                elif turn.stopped_at is not None:
                     hint = (f"Its conversation is kept. If it was still working, give it more room with "
                             f'swarm{{action:"limits", name:"{name}", limits:{{"stall_minutes": 60}}}} (or '
                             f'"max_minutes": 0 for no cap) and @mention it to continue; for long jobs, tell it '

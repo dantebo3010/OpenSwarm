@@ -8,6 +8,7 @@ Nothing outside this package needs to change.
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from .agy import AgyBackend
 from .base import PROMPT_ARG, SERVER_NAME, Backend, Launch, TurnResult, worker_access, worker_mode
@@ -34,10 +35,28 @@ def default_backend() -> str:
     return HARNESSES[0].name
 
 
+def catalog(with_models: bool = True) -> list[dict[str, Any]]:
+    """Every harness: whether it is installed here, how to write its models and reasoning
+    efforts, and (``with_models``) the models it can list."""
+    rows = []
+    for be in HARNESSES:
+        row: dict[str, Any] = {"backend": be.name, "name": be.label or be.name, "available": be.available(),
+                               "fork": be.can_fork, "model_format": be.model_hint}
+        if be.effort_hint:
+            row["effort"] = be.effort_hint
+        if be.efforts:
+            row["efforts"] = list(be.efforts)
+        known = be.models() if with_models and row["available"] else []
+        if known:
+            row["models"] = known
+        rows.append(row)
+    return rows
+
+
 def labels() -> dict[str, str]:
     """``{backend: what people call it}``, for display."""
     return {b.name: b.label or b.name for b in HARNESSES}
 
 
 __all__ = ["BACKENDS", "HARNESSES", "PROMPT_ARG", "SERVER_NAME", "AgyBackend", "Backend", "ClaudeBackend",
-           "CodexBackend", "DshBackend", "Launch", "TurnResult", "default_backend", "labels", "worker_access", "worker_mode"]
+           "CodexBackend", "DshBackend", "Launch", "TurnResult", "catalog", "default_backend", "labels", "worker_access", "worker_mode"]

@@ -148,6 +148,17 @@ The swarm's daemon was started before step recording existed, so its turns only 
 when they end. New swarms show every step; this one will once its daemon restarts
 (after about 15 minutes with nothing to do).
 
+### The new swarm or add-agent form has no tools, or the + buttons are missing
+
+The form lists only the agent CLIs found on this machine, in the environment the board
+was started in: start `openswarm board` from a shell where `claude`, `codex`, `dsh` or
+`agy` runs. Missing buttons mean the board predates the feature: restart it.
+
+### A coordinator says the swarm has no coordinator
+
+The swarm was started on the board, so the user leads it. To have the coordinator lead it,
+ask it to take the swarm over: it calls `swarm{action:"resume", swarm_id}`.
+
 ## Finding out what happened
 
 Every turn's prompt and raw output is in

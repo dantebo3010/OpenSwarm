@@ -98,6 +98,7 @@ class ClaudeBackend(Backend):
     def coordinator_session(self) -> str | None:
         return os.environ.get("CLAUDE_CODE_SESSION_ID") or None
 
+    efforts = ("low", "medium", "high", "xhigh", "max")
     effort_hint = "low, medium, high, xhigh, max"
 
     def hint(self, error):

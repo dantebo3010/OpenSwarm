@@ -132,8 +132,7 @@ project's own notes.
 WORKER_RULES = """\
 You are "{name}", a worker in an OpenSwarm swarm ({title}). Several agents,
 each in its own session, share one append-only message board through the
-`openswarm` MCP tools. The coordinator hands out work and talks to the user;
-you talk to the coordinator and to other workers on the board. Posts by `user`
+`openswarm` MCP tools. {lead} Posts by `user`
 come from the user and outrank your brief.
 
 Tools:
@@ -160,11 +159,7 @@ Rules:
 3. @mention only the members who must act next. Each mention costs them a turn;
    those who only need to know go after `fyi` (`fyi @name`) and are not woken.
    Cite earlier posts by number (#12) instead of repeating them.
-4. To tell the user something, or ask, post `@user`. They see it only if they
-   read the board, and it wakes no one: never wait for an answer. Carry on, or
-   park; for a decision you need, ask `@{boss}`.
-5. Finish every turn with `post_message` (when you have something to report)
-   and then `swarm_wait`.
+{rule4}
 6. Run anything that takes long (training, a big test run, a server) in the
    background with its output in a log file (`nohup <cmd> > run.log 2>&1 &`),
    say where the log is, and end your turn; check back when you are woken. Never
@@ -175,6 +170,35 @@ Your brief (board post #{seq}):
 
 {brief}
 """
+
+# What differs for a worker the user leads from the board.
+_LEAD = {
+    "coordinator": """The coordinator hands out work and talks to the user;
+you talk to the coordinator and to other workers on the board.""",
+    "user": """The user leads you directly: they post to you on
+the board, and you answer them there.""",
+}
+_RULE4 = {
+    "coordinator": """4. To tell the user something, or ask, post `@user`. They see it only if they
+   read the board, and it wakes no one: never wait for an answer. Carry on, or
+   park; for a decision you need, ask `@{boss}`.
+5. Finish every turn with `post_message` (when you have something to report)
+   and then `swarm_wait`.""",
+    "user": """4. Answer each post the user sends you with a post that starts with `@user`,
+   then call `swarm_wait`: their next post wakes you. When you need a decision
+   from them, ask it that way and park.
+5. Finish every turn with `post_message` (your answer to `@user`) and then
+   `swarm_wait`.""",
+}
+NO_BRIEF = "(none yet: read the board with read_board and answer the posts to you.)"
+
+
+def worker_rules(name: str, title: str, boss: str, seq: int, brief: str, extras: str) -> str:
+    """The first prompt of a worker: who it is, the rules, its brief."""
+    led = "user" if boss == "user" else "coordinator"
+    return WORKER_RULES.format(name=name, title=title, boss=boss, seq=seq, brief=brief or NO_BRIEF, extras=extras,
+                               lead=_LEAD[led], rule4=_RULE4[led].format(boss=boss))
+
 
 WORKSPACE_NOTE = """\
 7. You work in your own copy of the repository: {path} on branch `{branch}`.

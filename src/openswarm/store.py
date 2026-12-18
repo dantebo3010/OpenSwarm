@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import time
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -40,6 +41,8 @@ MAIN = "main"
 
 LIVE_STATES = ("starting", "working", "waiting")
 WAIT_BEAT = 10  # seconds between the marks a waiting coordinator leaves in state.json
+MAX_POST = 20000  # characters in one post written for someone (the user's own, a reply posted for a worker)
+TRASH_DAYS = 30  # deleted swarms are kept this long in trash/
 
 
 def home() -> Path:
@@ -93,6 +96,11 @@ def addressed_to(name: str, text: str, channels: Iterable[str] = (), everything:
         return True
     called = channel_mentions(text, fyi) - {MAIN}
     return bool(called) and (everything or bool(called & set(channels)))
+
+
+def coordinator_member(backend: str) -> dict[str, Any]:
+    """The roster entry of a swarm's coordinator."""
+    return {"role": "coordinator", "backend": backend, "state": "waiting", "last_read_seq": 0, "last_post_seq": 0}
 
 
 def coordinator_waiting(member: dict[str, Any], at: float | None = None) -> bool:
@@ -213,28 +221,17 @@ class Swarm:
     # ---- lifecycle -------------------------------------------------------
 
     @classmethod
-    def create(cls, title: str, cwd: str, coordinator_backend: str = "") -> "Swarm":
+    def create(cls, title: str, cwd: str, coordinator_backend: str | None = "") -> "Swarm":
+        """A new, empty swarm. With ``coordinator_backend=None`` it has no coordinator: the
+        user leads it from the board until a coordinator takes it over."""
         swarm_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
         swarm = cls(swarms_root() / swarm_id)
         swarm.dir.mkdir(parents=True)
         swarm.logs.mkdir()
         swarm.board_path.touch()
-        _write_json(swarm.state_path, {
-            "id": swarm_id,
-            "title": title,
-            "cwd": cwd,
-            "created": now(),
-            "head": 0,
-            "members": {
-                "coordinator": {
-                    "role": "coordinator",
-                    "backend": coordinator_backend,
-                    "state": "waiting",
-                    "last_read_seq": 0,
-                    "last_post_seq": 0,
-                },
-            },
-        })
+        members = {} if coordinator_backend is None else {"coordinator": coordinator_member(coordinator_backend)}
+        _write_json(swarm.state_path, {"id": swarm_id, "title": title, "cwd": cwd, "created": now(), "head": 0,
+                                       "members": members})
         return swarm
 
     @classmethod
@@ -276,6 +273,23 @@ class Swarm:
     @property
     def id(self) -> str:
         return self.dir.name
+
+    def trash(self) -> Path:
+        """Move the swarm out of the list into ``$OPENSWARM_HOME/trash/``, where it can still be
+        recovered by hand; swarms trashed more than ``TRASH_DAYS`` ago are deleted. Stop its
+        daemon first: a running one would write into the moved folder."""
+        bin_dir = home() / "trash"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for old in bin_dir.iterdir():
+            with contextlib.suppress(OSError):
+                if old.is_dir() and time.time() - old.stat().st_mtime > TRASH_DAYS * 86400:
+                    shutil.rmtree(old, ignore_errors=True)
+        target = bin_dir / self.id
+        if target.exists():
+            target = bin_dir / f"{self.id}-{int(time.time())}"
+        shutil.move(str(self.dir), str(target))
+        os.utime(target)
+        return target
 
     # ---- state -----------------------------------------------------------
 

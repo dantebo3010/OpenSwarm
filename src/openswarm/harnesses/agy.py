@@ -98,6 +98,7 @@ class AgyBackend(Backend):
         "invoke_subagent": "agent", "manage_task": "plan",
     }
 
+    efforts = ("none", "low", "medium", "high", "xhigh", "max")
     effort_hint = "none, low, medium, high, xhigh, max (a model id ending in -low, -medium, -high or -xhigh already sets it)"
 
     @staticmethod

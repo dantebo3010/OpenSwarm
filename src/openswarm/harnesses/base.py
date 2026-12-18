@@ -216,6 +216,7 @@ class Backend:
     can_fork = True        # can a worker start from another session's conversation?
     model_hint = "the CLI's own model name"
     effort_hint = ""       # the reasoning effort values this CLI takes, for `models`; empty: none to set
+    efforts: tuple[str, ...] = ()  # the same values as a list for the board to offer; empty: typed by hand
     tool_kinds: dict[str, str] = {}  # this CLI's tool names, as progress step kinds
 
     # ---- finding the CLI --------------------------------------------------

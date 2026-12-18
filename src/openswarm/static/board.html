@@ -127,6 +127,15 @@ pre { display: block; margin: 6px 0; padding: 10px 12px; background: var(--card-
 .swarm-item .t { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .swarm-item .s { margin-top: 1px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
 .side-empty { padding: 8px 12px; color: var(--faint); font-size: 13px; }
+.side-row { display: flex; align-items: center; justify-content: space-between; padding-right: 18px; }
+.add-btn { flex: none; border: 0; width: 24px; height: 24px; border-radius: 7px; background: var(--hover); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.add-btn:hover { color: var(--text); }
+.swarm-row { position: relative; }
+.swarm-row .swarm-item { padding-right: 34px; }
+.row-del { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); border: 0; width: 26px; height: 26px; border-radius: 7px; background: none; color: var(--faint); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; opacity: 0; }
+.swarm-row:hover .row-del, .row-del:focus-visible { opacity: 1; }
+.row-del:hover { color: var(--red-text); background: var(--red-soft); }
+@media (hover: none) { .row-del { opacity: .6; } }
 .lessons-btn { margin: 0 10px 10px; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: 10px; background: none; cursor: pointer; text-align: left; font-size: 14px; font-weight: 600; }
 .lessons-btn:hover { background: var(--hover); }
 .lessons-btn .ico { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); }
@@ -177,6 +186,8 @@ h1 { margin: 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spa
 .forme { flex: none; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--link-soft); color: var(--link); }
 .forme:hover { filter: brightness(.96); }
 .compose { flex: none; position: relative; margin: 8px 2px 0; background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px 9px 14px; }
+.compose-now { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compose-now b { font-weight: 600; color: var(--text); }
 .compose textarea { display: block; width: 100%; min-height: 44px; max-height: 220px; resize: none; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.55; }
 .compose textarea::placeholder { color: var(--faint); }
 .compose-foot { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
@@ -372,6 +383,15 @@ details.brief summary::-webkit-details-marker { display: none; }
 .btn:hover { filter: brightness(.97); }
 .btn.primary { background: var(--accent); color: #fff; }
 .btn:disabled { opacity: .5; cursor: default; }
+.btn.danger { background: var(--red-soft); color: var(--red-text); }
+.sheet-acts { display: flex; gap: 8px; margin-top: 14px; }
+.fld { display: block; margin: 0 0 14px; }
+.fld > span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+.fld input, .fld select, .fld textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; background: var(--card-2); color: var(--text); font: inherit; font-size: 14px; }
+.fld textarea { resize: vertical; min-height: 84px; line-height: 1.55; }
+.fld input:focus, .fld select:focus, .fld textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.fld small { display: block; margin-top: 4px; font-size: 12px; color: var(--faint); }
+.fm-note { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
 .speed { margin-top: 16px; padding: 14px 16px 13px; border-radius: 14px; background: var(--card-2); font-variant-numeric: tabular-nums; }
 .speed-top { display: flex; align-items: center; gap: 12px; }
 .gauge { flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); }
@@ -472,7 +492,7 @@ details.brief summary::-webkit-details-marker { display: none; }
     </svg>
     <span>OpenSwarm</span>
   </div>
-  <div class="side-label" data-i="swarms"></div>
+  <div class="side-label side-row"><span data-i="swarms"></span><button class="add-btn" id="new-swarm" data-i-title="newSwarm"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
   <nav class="swarm-list" id="list"></nav>
   <button class="lessons-btn" id="lessons-btn">
     <span class="ico"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8a4.4 4.4 0 0 0-2.6 7.95c.5.37.8.9.8 1.5v.45h3.6v-.45c0-.6.3-1.13.8-1.5A4.4 4.4 0 0 0 8 1.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.3 13.6h3.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
@@ -517,9 +537,11 @@ details.brief summary::-webkit-details-marker { display: none; }
       </div>
       <form class="compose" id="compose" hidden>
         <div class="ac" id="ac" hidden></div>
-        <textarea id="compose-text" rows="2" maxlength="20000"></textarea>
+        <div class="compose-now" id="compose-now" hidden></div>
+        <textarea id="compose-text" rows="2" maxlength="19960"></textarea>
         <div class="compose-foot">
           <span class="who-wakes" id="compose-hint"></span>
+          <select id="compose-to" hidden></select>
           <select id="compose-chan" hidden></select>
           <span class="kbd" id="compose-kbd"></span>
           <button class="btn primary" id="compose-send" type="submit" disabled></button>
@@ -528,7 +550,7 @@ details.brief summary::-webkit-details-marker { display: none; }
     </section>
     <aside class="side">
       <section class="panel" id="team-panel">
-        <h2><span data-i="team" style="font-size:inherit;font-weight:inherit;color:inherit"></span><span id="mcount"></span></h2>
+        <h2><span data-i="team" style="font-size:inherit;font-weight:inherit;color:inherit"></span><span style="display:inline-flex;align-items:center;gap:8px"><span id="mcount"></span><button class="add-btn" id="add-agent" data-i-title="addAgent"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></span></h2>
         <div id="members"></div>
       </section>
       <section class="panel" id="channels-panel" hidden>
@@ -572,6 +594,34 @@ details.brief summary::-webkit-details-marker { display: none; }
   </footer>
 </aside>
 
+<div class="sheet-scrim" id="fm-scrim" hidden></div>
+<aside class="sheet" id="fm-sheet" role="dialog" aria-modal="true" hidden>
+  <header class="sheet-head">
+    <div class="sheet-who"><div class="sheet-name" id="fm-head"></div></div>
+    <button class="close" id="fm-close" data-i-title="close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </header>
+  <form class="sheet-body" id="fm" autocomplete="off">
+    <div id="fm-swarm">
+      <label class="fld"><span data-i="fmTitle"></span><input id="fm-title" maxlength="120"></label>
+      <label class="fld"><span data-i="fmFolder"></span><input id="fm-folder" list="fm-folders" spellcheck="false"></label>
+      <div class="sec-title" data-i="fmFirst"></div>
+    </div>
+    <label class="fld"><span data-i="fmName"></span><input id="fm-name" maxlength="32" spellcheck="false"><small data-i="fmNameNote"></small></label>
+    <label class="fld"><span data-i="tool"></span><select id="fm-tool"></select></label>
+    <label class="fld"><span data-i="model"></span><input id="fm-model" list="fm-models" spellcheck="false"><small id="fm-model-note"></small></label>
+    <label class="fld"><span data-i="effort"></span><select id="fm-effort"></select><input id="fm-effort-text" spellcheck="false" hidden></label>
+    <label class="fld" id="fm-cwd-row"><span data-i="fmFolder"></span><input id="fm-cwd" list="fm-folders" spellcheck="false"></label>
+    <label class="fld"><span data-i="fmBrief"></span><textarea id="fm-brief" maxlength="20000"></textarea></label>
+    <p class="fm-note" id="fm-access"></p>
+    <datalist id="fm-folders"></datalist><datalist id="fm-models"></datalist>
+  </form>
+  <footer class="ls-foot">
+    <span class="msg" id="fm-msg"></span>
+    <button class="btn" id="fm-cancel" type="button" data-i="cancel"></button>
+    <button class="btn primary" id="fm-submit" type="submit" form="fm"></button>
+  </footer>
+</aside>
+
 <script>
 (() => {
   "use strict";
@@ -608,7 +658,16 @@ details.brief summary::-webkit-details-marker { display: none; }
       stalledTip: "No output and no CPU use for a while. The coordinator can extend the turn; otherwise it will be stopped.",
       showMore: "Show more", showLess: "Show less", newPosts: (n) => `↓ ${n} new message${n === 1 ? "" : "s"}`,
       done: "Done", error: "Error", blocked: "Blocked", today: "Today", yesterday: "Yesterday",
-      noSwarms: "No swarms yet", noSwarmsBody: "Ask your agent to do something “with a swarm”. The team and its conversation will appear here.",
+      noSwarms: "No swarms yet", noSwarmsBody: "Start one here and talk to an agent directly, or ask your agent to do something “with a swarm”.",
+      newSwarm: "New swarm", addAgent: "Add an agent", create: "Create", add: "Add", loading: "Loading…",
+      fmTitle: "Title (optional)", fmFolder: "Working folder", fmFirst: "First agent", fmName: "Name",
+      fmNameNote: "Lowercase letters, digits, - or _. You call it with @name.", fmBrief: "Task (optional)",
+      fmBriefPh: "Leave empty to just talk to it: it waits for your first message.",
+      fmAccess: (a) => `What agents may do here: ${a}`, noTools: "No agent CLI was found on this computer.",
+      stopTurn: "Stop this turn", remove: "Remove", removeConfirm: (n) => `Remove ${n} for good? Its conversation ends.`,
+      deleteSwarm: "Delete swarm",
+      deleteConfirm: (title, n) => `Delete “${title}”?` + (n ? ` Its ${n} agent${n === 1 ? "" : "s"} will be stopped.` : "") + " Git branches stay in the repository; the swarm moves to the trash folder, where it can be recovered by hand for 30 days.",
+      sendAuto: "Send to: as @mentioned", sendTo: (n) => `Send to @${n}`,
       watching: (p) => `Watching ${p}`, notFound: "Swarm not found", notFoundBody: "Pick another one from the list.",
       noPosts: "No messages yet", noPostsBody: "The team will start talking here soon.", idle: "Idle",
       progress: "Progress", close: "Close", speed: "Output speed", runTime: "Run time", inTok: "Input tokens",
@@ -652,7 +711,16 @@ details.brief summary::-webkit-details-marker { display: none; }
       stalledTip: "一段时间没有输出、也没有占用 CPU。协调者可以延长这一轮，否则会被停止。",
       showMore: "展开全文", showLess: "收起", newPosts: (n) => `↓ ${n} 条新消息`,
       done: "完成", error: "出错", blocked: "受阻", today: "今天", yesterday: "昨天",
-      noSwarms: "还没有 Swarm", noSwarmsBody: "让你的智能体“用 swarm 来做”一件事，团队和它们的对话就会出现在这里。",
+      noSwarms: "还没有 Swarm", noSwarmsBody: "在这里新建一个，直接和智能体对话；或者让你的智能体“用 swarm 来做”一件事。",
+      newSwarm: "新建 swarm", addAgent: "添加智能体", create: "创建", add: "添加", loading: "正在加载…",
+      fmTitle: "标题（可不填）", fmFolder: "工作目录", fmFirst: "第一个智能体", fmName: "名字",
+      fmNameNote: "小写字母、数字、- 或 _，用 @名字 叫它。", fmBrief: "任务（可不填）",
+      fmBriefPh: "不填就直接聊：它会等你的第一条消息。",
+      fmAccess: (a) => `智能体在这里的权限：${a}`, noTools: "这台电脑上没有找到可用的智能体工具。",
+      stopTurn: "停止这一轮", remove: "移除", removeConfirm: (n) => `确定移除 ${n}？它的对话会结束。`,
+      deleteSwarm: "删除 swarm",
+      deleteConfirm: (title, n) => `删除「${title}」？` + (n ? `其中 ${n} 个智能体会被停止。` : "") + "git 分支会留在仓库里；swarm 会移到回收目录，30 天内可以手动找回。",
+      sendAuto: "发给：按正文的 @", sendTo: (n) => `发给 @${n}`,
       watching: (p) => `正在查看 ${p}`, notFound: "找不到这个 Swarm", notFoundBody: "请从左侧列表中选择另一个。",
       noPosts: "还没有消息", noPostsBody: "团队成员很快会在这里开始交流。", idle: "空闲",
       progress: "工作进度", close: "关闭", speed: "输出速度", runTime: "运行时长", inTok: "输入 token",
@@ -709,6 +777,7 @@ details.brief summary::-webkit-details-marker { display: none; }
   const S = {
     swarms: [], home: "", id: null, gen: 0, lastSeq: 0, timer: null, msgs: [], state: null,
     memberKey: "", channelKey: "", unseen: 0, missing: false, loaded: false, lastDay: "", live: true, listed: false,
+    deleted: new Set(),
   };
 
   // ---- helpers -------------------------------------------------------------
@@ -827,6 +896,16 @@ details.brief summary::-webkit-details-marker { display: none; }
     return body;
   }
 
+  // Every write goes through here: the server accepts them only with this header.
+  async function send(url, body) {
+    const r = await fetch(url, { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" }, body: JSON.stringify(body || {}) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  }
+  const swarmUrl = (action) => `/api/swarm/${encodeURIComponent(S.id)}/${action}`;
+
   function setLive(ok) {
     S.live = ok;
     const el = $("conn");
@@ -847,25 +926,42 @@ details.brief summary::-webkit-details-marker { display: none; }
   function renderList() {
     const items = S.swarms.map((s) => {
       const d = parseTime(s.created);
-      return `<button class="swarm-item${s.id === S.id ? " on" : ""}" data-id="${esc(s.id)}" title="${esc(s.title)}">
+      return `<div class="swarm-row"><button class="swarm-item${s.id === S.id ? " on" : ""}" data-id="${esc(s.id)}" title="${esc(s.title)}">
         <div class="t">${esc(s.title)}</div>
         <div class="s">${swarmStatus(s)}<span>·</span><span>${esc(shortDate(d))}</span></div>
-      </button>`;
+      </button><button class="row-del" data-del="${esc(s.id)}" title="${esc(t("deleteSwarm"))}" aria-label="${esc(t("deleteSwarm"))}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 9h6.6l.7-9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>`;
     });
     const html = items.join("") || `<div class="side-empty">${esc(t("noSwarms"))}</div>`;
     if ($("list").dataset.html !== html) { $("list").innerHTML = html; $("list").dataset.html = html; }
   }
   $("list").addEventListener("click", (ev) => {
+    const del = ev.target.closest(".row-del");
+    if (del) { deleteSwarm(del.dataset.del); return; }
     const b = ev.target.closest(".swarm-item");
     if (!b) return;
     document.body.classList.remove("menu");
     if (b.dataset.id !== S.id) selectSwarm(b.dataset.id);
   });
 
+  async function deleteSwarm(id) {
+    const s = S.swarms.find((x) => x.id === id);
+    if (!s || !confirm(t("deleteConfirm", s.title, (s.live_workers || []).length))) return;
+    try { await send(`/api/swarm/${encodeURIComponent(id)}/delete`); } catch (e) { alert(e.message); return; }
+    S.deleted.add(id);
+    S.swarms = S.swarms.filter((x) => x.id !== id);
+    renderList();
+    if (id === S.id) {
+      S.gen++; clearTimeout(S.timer); S.id = null;
+      if (SH.name) closeSheet();
+      history.replaceState(null, "", location.pathname);
+    }
+    loadSwarms();
+  }
+
   async function loadSwarms() {
     try {
       const data = await getJSON("/api/swarms");
-      S.swarms = data.swarms || [];
+      S.swarms = (data.swarms || []).filter((s) => !S.deleted.has(s.id));
       S.home = data.home || "";
       S.listed = true;
       setLive(true);
@@ -901,7 +997,7 @@ details.brief summary::-webkit-details-marker { display: none; }
     S.state = null;
     clearHeader();
     feed.innerHTML = `<div class="notice">${MARK}<h3>${esc(t("noSwarms"))}</h3>
-      <p>${esc(t("noSwarmsBody"))}</p>${S.home ? `<p style="color:var(--faint);font-size:12.5px">${esc(t("watching", S.home))}</p>` : ""}</div>`;
+      <p>${esc(t("noSwarmsBody"))}</p><p><button class="btn primary" data-new>${esc(t("newSwarm"))}</button></p>${S.home ? `<p style="color:var(--faint);font-size:12.5px">${esc(t("watching", S.home))}</p>` : ""}</div>`;
   }
 
   function showMissing(id) {
@@ -1328,8 +1424,18 @@ details.brief summary::-webkit-details-marker { display: none; }
     $("sheet-info").innerHTML =
       `<dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>` +
       (m.error ? `<div class="m-err"><b>${esc(t("lastError"))}</b>\n${esc(m.error)}</div>` : "") +
-      (m.brief ? `<details class="brief"${wasOpen ? " open" : ""}><summary>${esc(t("task"))}</summary><div class="m-brief">${renderText(m.brief)}${m.brief_truncated ? "…" : ""}</div></details>` : "");
+      (m.brief ? `<details class="brief"${wasOpen ? " open" : ""}><summary>${esc(t("task"))}</summary><div class="m-brief">${renderText(m.brief)}${m.brief_truncated ? "…" : ""}</div></details>` : "") +
+      (st8 === "killed" || m.role !== "worker" ? "" : `<div class="sheet-acts">${st8 === "working" ? `<button class="btn" data-act="stop">${esc(t("stopTurn"))}</button>` : ""}<button class="btn danger" data-act="kill">${esc(t("remove"))}</button></div>`);
   }
+  $("sheet-info").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-act]"), name = SH.name;
+    if (!b || !name) return;
+    if (b.dataset.act === "kill" && !confirm(t("removeConfirm", name))) return;
+    b.disabled = true;
+    try { await send(swarmUrl(b.dataset.act), { name }); } catch (e) { alert(e.message); }
+    b.disabled = false;
+    clearTimeout(S.timer); poll();
+  });
 
   async function loadSheet() {
     const gen = ++SH.gen, name = SH.name, id = S.id;
@@ -1498,15 +1604,50 @@ details.brief summary::-webkit-details-marker { display: none; }
 
   const C = { timer: null, ac: [], acOn: 0, sending: false, result: "", key: "" };
   const ctext = $("compose-text");
-  function composeReset() { C.result = ""; C.key = ""; $("compose-hint").textContent = ""; $("compose-hint").className = "who-wakes"; }
+  function composeReset() {
+    C.result = ""; C.key = ""; $("compose-hint").textContent = ""; $("compose-hint").className = "who-wakes";
+    $("compose-to").dataset.key = ""; $("compose-now").hidden = true;
+  }
   function liveNames() {
     const st = S.state || {};
     return Object.entries(st.members || {}).filter(([, m]) => m.state !== "killed").map(([n]) => n);
   }
+  // "Send to": a post with no @mention of its own goes to the chosen member.
+  const toKey = () => "openswarm.to." + S.id;
+  const HAS_MENTION = /(^|[^\w@#/.-])@#?[A-Za-z]/;
+  function outgoing(text) {
+    const to = $("compose-to").value;
+    return to && !HAS_MENTION.test(text) ? `@${to} ${text}` : text;
+  }
+  function renderTarget(st) {
+    const names = liveNames(), sel = $("compose-to"), key = names.join(",") + lang();
+    if (sel.dataset.key !== key) {
+      let pick = sel.dataset.key ? sel.value : null;
+      if (pick === null) { try { pick = localStorage.getItem(toKey()); } catch (_) {} }
+      // With no choice yet, a swarm the user leads with one agent sends to that agent; a
+      // coordinator's swarm keeps plain posts for the coordinator.
+      const ws = names.filter((n) => (st.members[n] || {}).role === "worker");
+      if (pick === null || (pick !== "" && !names.includes(pick))) pick = ws.length === 1 && !st.members.coordinator ? ws[0] : "";
+      sel.innerHTML = `<option value="">${esc(t("sendAuto"))}</option>` +
+        names.map((n) => `<option value="${esc(n)}">${esc(t("sendTo", n))}</option>`).join("");
+      sel.value = pick;
+      sel.dataset.key = key;
+    }
+    sel.hidden = !names.length;
+    const m = sel.value && st.members[sel.value], now = $("compose-now");
+    const step = m && m.state === "working" && m.activity && m.activity.last ? stepWords(m.activity.last) : "";
+    now.hidden = !(m && (m.state === "working" || m.state === "starting"));
+    if (!now.hidden) now.innerHTML = `<i class="dot d-working"></i><b>${esc(sel.value)}</b>${esc(step ? " · " + step : " · " + t("workingOn"))}`;
+  }
+  $("compose-to").addEventListener("change", () => {
+    try { localStorage.setItem(toKey(), $("compose-to").value); } catch (_) {}
+    C.key = ""; if (S.state) renderTarget(S.state); onDraft();
+  });
   function renderCompose() {
     const st = S.state;
     $("compose").hidden = !st;
     if (!st) return;
+    renderTarget(st);
     ctext.placeholder = t("composePh");
     $("compose-kbd").textContent = t("sendKey");
     $("compose-send").textContent = t("send");
@@ -1523,15 +1664,13 @@ details.brief summary::-webkit-details-marker { display: none; }
   }
   function hint(text, cls) { const h = $("compose-hint"); h.textContent = text; h.className = "who-wakes" + (cls ? " " + cls : ""); }
   async function previewDraft() {
-    const text = ctext.value;
-    if (!text.trim()) { hint(C.result); return; }
+    if (!ctext.value.trim()) { hint(C.result); return; }
+    const text = outgoing(ctext.value);
     if (text === C.key) return;
     C.key = text;
     try {
-      const r = await fetch(`/api/swarm/${encodeURIComponent(S.id)}/preview`, { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" }, body: JSON.stringify({ text }) });
-      const d = await r.json();
-      if (!r.ok || ctext.value !== text) return;
+      const d = await send(swarmUrl("preview"), { text });
+      if (outgoing(ctext.value) !== text) return;
       const list = (a) => a.map((n) => "@" + n).join(", ");
       // a name still being typed (the start of a live name) is not an error yet
       const known = [...liveNames(), ...Object.keys((S.state || {}).channels || {}).map((c) => "#" + c)];
@@ -1603,15 +1742,11 @@ details.brief summary::-webkit-details-marker { display: none; }
   });
   $("compose").addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    const text = ctext.value.trim();
-    if (!text || C.sending || !S.id) return;
+    const draft = ctext.value.trim();
+    if (!draft || C.sending || !S.id) return;
     C.sending = true; $("compose-send").disabled = true;
     try {
-      const r = await fetch(`/api/swarm/${encodeURIComponent(S.id)}/post`, { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" },
-        body: JSON.stringify({ text, channel: $("compose-chan").value || "main" }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      const d = await send(swarmUrl("post"), { text: outgoing(draft), channel: $("compose-chan").value || "main" });
       ctext.value = ""; autosize(); C.key = "";
       C.result = t("posted", d.seq, d.wakes.map((n) => "@" + n).join(", "));
       hint(C.result);
@@ -1669,11 +1804,7 @@ details.brief summary::-webkit-details-marker { display: none; }
   async function saveLessons() {
     const msg = $("ls-msg");
     try {
-      const r = await fetch("/api/lessons", { method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-OpenSwarm": "1" },
-        body: JSON.stringify({ text: $("ls-input").value }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      const d = await send("/api/lessons", { text: $("ls-input").value });
       LS.text = d.text || ""; LS.editing = false;
       $("lessons-n").textContent = lessonCount(LS.text) ? String(lessonCount(LS.text)) : "";
       renderLessons();
@@ -1689,6 +1820,109 @@ details.brief summary::-webkit-details-marker { display: none; }
     if (LS.editing) saveLessons(); else { LS.editing = true; renderLessons(); }
   });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && LS.open && !LS.editing) closeLessons(); });
+
+  // ---- starting a swarm, adding an agent (the form sheet) ----------------------
+  const FM = { mode: "swarm", info: null, busy: false, nameAuto: true, gen: 0 };
+  const fmTools = () => ((FM.info && FM.info.harnesses) || []).filter((h) => h.available);
+  const fmTool = () => fmTools().find((h) => h.backend === $("fm-tool").value);
+  function fmMsg(text, err) { $("fm-msg").className = "msg" + (err ? " err" : ""); $("fm-msg").textContent = text || ""; }
+  function freeName(base) {
+    base = String(base || "agent").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z]+/, "") || "agent";
+    const taken = FM.mode === "agent" ? Object.keys((S.state || {}).members || {}) : [];
+    let name = base.slice(0, 32), i = 2;
+    while (taken.includes(name)) name = base.slice(0, 30) + i++;
+    return name;
+  }
+  function fmOnTool() {
+    const h = fmTool();
+    if (!h) return;
+    $("fm-models").innerHTML = (h.models || []).map((m) => `<option value="${esc(m)}"></option>`).join("");
+    $("fm-model").placeholder = t("defaultModel");
+    $("fm-model-note").textContent = h.model_format || "";
+    const efforts = h.efforts || [];
+    $("fm-effort").hidden = !efforts.length;
+    $("fm-effort-text").hidden = !!efforts.length;
+    $("fm-effort").innerHTML = `<option value="">${esc(t("defaultModel"))}</option>` + efforts.map((e) => `<option>${esc(e)}</option>`).join("");
+    $("fm-effort-text").value = "";
+    $("fm-effort-text").placeholder = h.effort || "";
+    if (FM.nameAuto) $("fm-name").value = freeName(h.backend);
+  }
+  async function openForm(mode) {
+    if (FM.busy) return;   // a create is still on its way
+    const gen = ++FM.gen;
+    FM.mode = mode; FM.nameAuto = true;
+    document.body.classList.remove("menu");
+    $("fm-head").textContent = t(mode === "swarm" ? "newSwarm" : "addAgent");
+    $("fm-submit").textContent = t(mode === "swarm" ? "create" : "add");
+    $("fm-swarm").hidden = mode !== "swarm";
+    $("fm-cwd-row").hidden = mode === "swarm";
+    for (const id of ["fm-title", "fm-model", "fm-brief", "fm-name"]) $(id).value = "";
+    $("fm-brief").placeholder = t("fmBriefPh");
+    $("fm-sheet").hidden = false; $("fm-scrim").hidden = false;
+    requestAnimationFrame(() => $("fm-sheet").classList.add("in"));
+    $("fm-submit").disabled = true;
+    fmMsg(t("loading"));
+    let info;
+    try { info = await getJSON("/api/harnesses"); } catch (e) { if (gen === FM.gen) fmMsg(e.message, true); return; }
+    if (gen !== FM.gen || $("fm-sheet").hidden) return;   // closed or reopened meanwhile
+    FM.info = info;
+    const tools = fmTools();
+    if (!tools.length) { fmMsg(t("noTools"), true); return; }
+    let last = "";
+    try { last = localStorage.getItem("openswarm.tool") || ""; } catch (_) {}
+    const pick = [last, FM.info.default].find((b) => tools.some((h) => h.backend === b)) || tools[0].backend;
+    $("fm-tool").innerHTML = tools.map((h) => `<option value="${esc(h.backend)}">${esc(h.name)}</option>`).join("");
+    $("fm-tool").value = pick;
+    const folders = FM.info.folders || [];
+    $("fm-folders").innerHTML = folders.map((f) => `<option value="${esc(f)}"></option>`).join("");
+    $("fm-folder").value = folders[0] || FM.info.cwd || "";
+    $("fm-cwd").value = (S.state && S.state.cwd) || folders[0] || "";
+    $("fm-access").textContent = t("fmAccess", FM.info.access || "");
+    fmOnTool();
+    fmMsg("");
+    $("fm-submit").disabled = false;
+    $(mode === "swarm" ? "fm-title" : "fm-name").focus();
+  }
+  function closeForm() {
+    FM.gen++;
+    $("fm-sheet").classList.remove("in");
+    $("fm-sheet").hidden = true; $("fm-scrim").hidden = true;
+  }
+  $("fm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (FM.busy || !fmTool()) return;
+    const h = fmTool();
+    const agent = { name: $("fm-name").value.trim().toLowerCase(), backend: h.backend, model: $("fm-model").value.trim(),
+                    effort: ((h.efforts || []).length ? $("fm-effort").value : $("fm-effort-text").value).trim(),
+                    brief: $("fm-brief").value.trim() };
+    FM.busy = true; $("fm-submit").disabled = true; fmMsg("");
+    try {
+      if (FM.mode === "swarm") {
+        const d = await send("/api/swarms", { title: $("fm-title").value.trim(), cwd: $("fm-folder").value.trim(), agent });
+        try { localStorage.setItem("openswarm.to." + d.swarm_id, agent.name); } catch (_) {}
+        selectSwarm(d.swarm_id);
+        loadSwarms();
+      } else {
+        await send(swarmUrl("add"), { ...agent, cwd: $("fm-cwd").value.trim() });
+        try { localStorage.setItem(toKey(), agent.name); } catch (_) {}
+        $("compose-to").dataset.key = "";
+        clearTimeout(S.timer); poll();
+      }
+      try { localStorage.setItem("openswarm.tool", h.backend); } catch (_) {}
+      closeForm();
+      ctext.focus();
+    } catch (e) { fmMsg(e.message, true); }
+    finally { FM.busy = false; $("fm-submit").disabled = false; }
+  });
+  $("fm-tool").addEventListener("change", fmOnTool);
+  $("fm-name").addEventListener("input", () => { FM.nameAuto = false; });
+  $("fm-close").addEventListener("click", closeForm);
+  $("fm-cancel").addEventListener("click", closeForm);
+  $("fm-scrim").addEventListener("click", closeForm);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("fm-sheet").hidden) closeForm(); });
+  $("new-swarm").addEventListener("click", () => openForm("swarm"));
+  $("add-agent").addEventListener("click", () => openForm("agent"));
+  feed.addEventListener("click", (ev) => { if (ev.target.closest("[data-new]")) openForm("swarm"); });
 
   // ---- wiring --------------------------------------------------------------
   $("menu").addEventListener("click", () => document.body.classList.add("menu"));

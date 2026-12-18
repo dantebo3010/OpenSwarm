@@ -180,3 +180,43 @@ def test_user_post_api(board, tmp_path, monkeypatch):
     assert post(url + "/post", {"text": "hi", "channel": "nope"}, {"X-OpenSwarm": "1"})[0] == 400
     assert post(f"{board}/api/swarm/nope-123/post", {"text": "hi"}, {"X-OpenSwarm": "1"})[0] == 404
     assert post(url + "/post", {"nope": 1}, {"X-OpenSwarm": "1"})[0] == 400
+
+
+def test_the_board_starts_swarms_and_manages_agents(board, tmp_path, monkeypatch):
+    from openswarm.harnesses import BACKENDS
+    for be in BACKENDS.values():
+        monkeypatch.setattr(be, "available", lambda: True)
+        monkeypatch.setattr(be, "models", lambda: [])
+    h = {"X-OpenSwarm": "1"}
+    status, _, body = fetch(board + "/api/harnesses")
+    info = json.loads(body)
+    assert status == 200 and {r["backend"] for r in info["harnesses"]} == set(BACKENDS) and info["access"]
+    assert any(r.get("efforts") for r in info["harnesses"]) and info["folders"] == []
+
+    agent = {"name": "chat", "backend": "claude", "effort": "high"}
+    assert post(board + "/api/swarms", {"cwd": str(tmp_path), "agent": agent})[0] == 403
+    assert post(board + "/api/swarms", {"cwd": str(tmp_path / "nowhere"), "agent": agent}, h)[0] == 400
+    assert post(board + "/api/swarms", {"cwd": str(tmp_path), "agent": {"name": "chat"}}, h)[0] == 400
+    assert post(board + "/api/swarms", {"cwd": str(tmp_path), "agent": "chat"}, h)[0] == 400
+    status, made = post(board + "/api/swarms", {"title": "", "cwd": str(tmp_path), "agent": agent}, h)
+    assert status == 200 and made["workers"][0]["name"] == "chat"
+    sid = made["swarm_id"]
+    assert json.loads(fetch(board + "/api/harnesses")[2])["folders"] == [str(tmp_path)]
+
+    url = f"{board}/api/swarm/{sid}"
+    status, data = post(url + "/add", {"name": "helper", "backend": "codex", "brief": "read the docs"}, h)
+    assert status == 200 and data["workers"][0]["name"] == "helper"
+    assert post(url + "/add", {"name": "helper", "backend": "codex"}, h)[0] == 400
+    assert post(url + "/add", {"name": "x", "backend": "codex", "model": 5}, h)[0] == 400
+    assert post(url + "/stop", {"name": "chat"}, h) == (200, {"stopped": False})
+    assert post(url + "/kill", {"name": "helper"}, h)[0] == 200
+    assert post(url + "/kill", {"name": "helper"}, h)[0] == 404
+    assert post(url + "/kill", {}, h)[0] == 400
+    members = json.loads(fetch(url)[2])["state"]["members"]
+    assert members["helper"]["state"] == "killed" and "coordinator" not in members
+
+    assert post(f"{board}/api/swarm/{sid[:12]}/delete", {}, h)[0] == 404, "writes need the exact id"
+    assert post(url + "/delete", {}, h)[0] == 200
+    assert fetch(url)[0] == 404 and json.loads(fetch(board + "/api/swarms")[2])["swarms"] == []
+    assert post(url + "/delete", {}, h)[0] == 404
+    assert post(board + "/api/swarm/x/nope", {}, h)[0] == 404

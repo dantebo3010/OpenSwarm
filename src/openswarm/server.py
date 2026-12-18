@@ -22,16 +22,15 @@ from typing import Any, Literal
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from . import compat, lessons, prompts, watchdog, workspace
-from .harnesses import BACKENDS, default_backend, worker_access
+from . import compat, lessons, prompts, team, watchdog
+from .harnesses import BACKENDS, catalog, default_backend, worker_access
 from .daemon import ensure_daemon
-from .store import (LIVE_STATES, MAIN, NAME_RE, RESERVED, WAIT_BEAT, Swarm, addressed_to, channel_of,
+from .store import (LIVE_STATES, MAIN, NAME_RE, WAIT_BEAT, Swarm, addressed_to, channel_of,
                     check_channel, delivery, unread_for_coordinator, visible, wake_trigger)
 
 WAIT_POLL = 0.5
 IDLE_CONFIRM_SECONDS = 2.0
 READ_LIMIT = 50
-MAX_BATCH = 16
 
 
 def _json(data: Any) -> str:
@@ -75,12 +74,17 @@ class Session:
             raise ValueError("this worker is not in a swarm")
         return self.swarm
 
-    def find(self, swarm_id: str | None) -> Swarm:
-        """The swarm a coordinator call names."""
+    def find(self, swarm_id: str | None, joining: bool = False) -> Swarm:
+        """The swarm a coordinator call names. A swarm the user started on the board has no
+        coordinator until one takes it over (``joining``: the ``resume`` action)."""
         if not swarm_id or not str(swarm_id).strip():
             raise ValueError("pass swarm_id: the id of the swarm you lead (from add or list). Start a new "
                              "swarm with swarm{action:'add', swarm_id:'new', title, name, brief}.")
-        return Swarm.find(str(swarm_id).strip())
+        swarm = Swarm.find(str(swarm_id).strip())
+        if not joining and "coordinator" not in swarm.read_state()["members"]:
+            raise ValueError(f"swarm {swarm.id} has no coordinator: the user leads it from the board. To lead "
+                             f"it, call swarm{{action:'resume', swarm_id:'{swarm.id}'}} first.")
+        return swarm
 
     def me(self, state: dict[str, Any]) -> dict[str, Any]:
         return state["members"].get(self.member, {})
@@ -377,7 +381,8 @@ def build_server() -> FastMCP:
         - title{title}: rename the swarm.
         - channel{op: create|subscribe|unsubscribe|list|archive, channel, topic?, name?}.
         - list: your swarms, newest first. resume: restart a swarm's daemon after a restart
-          and show its status.
+          and show its status; on a swarm the user started on the board, it makes you its
+          coordinator (do this when the user asks you to take one over).
         - guide: the full coordinator guide.
         - lessons{text?}: what you learned in earlier swarms (also shown by the first add).
           With text, replace them all with text: add, merge and drop lessons as you see fit.
@@ -396,7 +401,7 @@ def build_server() -> FastMCP:
         elif action == "add" and str(swarm_id or "").strip().lower() == "new":
             current = None
         else:
-            current = session.find(swarm_id)
+            current = session.find(swarm_id, joining=action == "resume")
         if action == "models":
             return for_coordinator(current, _models(current)) if not session.is_worker else _models(current)
         if action == "list":
@@ -413,8 +418,12 @@ def build_server() -> FastMCP:
         elif current is None:
             raise ValueError(f"unknown action {action!r}")
         elif action == "resume":
+            joined = team.take_over(current, default_backend())
             ensure_daemon(current)
             out = _status(current)
+            if joined:
+                out = _json({**json.loads(out), "note": "You now lead this swarm, which the user started on the "
+                             "board. Catch up with read_board{since: 0}, then carry on as its coordinator."})
         elif action == "title":
             if not title or not title.strip():
                 raise ValueError("title needs title")
@@ -456,14 +465,10 @@ def build_server() -> FastMCP:
         return found
 
     def _kill(swarm: Swarm, name: str | None) -> str:
-        with swarm.edit() as state:
-            names = _targets(state, name)
-            if session.member in names:
-                raise ValueError("you cannot kill yourself; post [done] and park instead")
-            for k in names:
-                state["members"][k]["state"] = "killed"
-        ensure_daemon(swarm)
-        kept = [state["members"][k]["cwd"] for k in names if state["members"][k].get("branch")]
+        names = _targets(swarm.read_state(), name)
+        if session.member in names:
+            raise ValueError("you cannot kill yourself; post [done] and park instead")
+        kept = team.kill(swarm, names)
         result: dict[str, Any] = {"status": "killed", "names": names}
         if kept:
             result["note"] = f"their workspaces are kept (merge their branches, then delete): {', '.join(kept)}"
@@ -509,16 +514,7 @@ def build_server() -> FastMCP:
                       "note": "applies at once, also to a turn that is running"})
 
     def _models(swarm: Swarm | None) -> str:
-        rows = []
-        for key, be in BACKENDS.items():
-            row = {"backend": key, "name": be.label or key, "available": be.available(), "fork": be.can_fork,
-                   "model_format": be.model_hint}
-            if be.effort_hint:
-                row["effort"] = be.effort_hint
-            known = be.models() if row["available"] else []
-            if known:
-                row["models"] = known
-            rows.append(row)
+        rows = [{k: v for k, v in row.items() if k != "efforts"} for row in catalog()]
         result: dict[str, Any] = {"default_backend": default_backend(), "backends": rows,
                                   "note": "write a model the way its backend's model_format says; leave model "
                                           "empty for the CLI's own default"}
@@ -575,99 +571,46 @@ def build_server() -> FastMCP:
              cwd: str | None,
              tasks: list[str] | None, n: int | None, fork: str | None, ws: str | None,
              channels: list[str] | None, worker_limits: dict[str, float] | None = None) -> str:
-        if not name or not NAME_RE.match(name) or name in RESERVED:
-            raise ValueError("name must be lowercase letters, digits, '-' or '_' (start with a letter, "
-                             "max 32) and not all/coordinator/openswarm/user")
-        if not brief or not brief.strip():
-            raise ValueError("brief is required: it is everything the worker knows")
         if tasks and n:
             raise ValueError("pass tasks or n, not both")
-        count = len(tasks) if tasks else (n or 0)
-        if count > MAX_BATCH:
-            raise ValueError(f"at most {MAX_BATCH} workers per add")
-        names = [f"{name}-{i}" for i in range(1, count + 1)] if count else [name]
-        ws_mode = workspace.MODES.get((ws or "inherit").lower())
-        if ws_mode is None:
-            raise ValueError("workspace must be inherit, worktree (alias share) or clone (alias branch)")
+        names = team.names_for(name, len(tasks) if tasks else (n or 0))
+        if not brief or not brief.strip():
+            raise ValueError("brief is required: it is everything the worker knows")
 
         title = (title or "").strip()
         if title and session.is_worker:
             raise ValueError("only the coordinator can name the swarm")
-        created = False
-        if swarm is None:
-            if not title:
-                raise ValueError("name the new swarm: pass title (a short name for the job, e.g. "
-                                 "\"parser rewrite\") with swarm_id \"new\"")
-            swarm = Swarm.create(title=title, cwd=os.getcwd(), coordinator_backend=default_backend())
-            created = True
-        elif title:
-            with swarm.edit() as st:
-                st["title"] = title
-        state = swarm.read_state()
+        if swarm is None and not title:
+            raise ValueError("name the new swarm: pass title (a short name for the job, e.g. "
+                             "\"parser rewrite\") with swarm_id \"new\"")
+        # A new swarm is created only once its first workers check out.
+        state = swarm.read_state() if swarm else {"cwd": os.getcwd(), "members": {}, "channels": {}}
         me = session.me(state)
-        taken = [k for k in names if k in state["members"]]
-        if taken:
-            raise ValueError(f"{', '.join(taken)} already taken (names of killed workers stay taken)")
 
-        fork_session = None
+        fork_session = ""
         if fork:
             fork_session, fork_backend = _fork_source(state, fork)
             if backend and backend.lower() != fork_backend:
                 raise ValueError(f"a fork runs on its source's backend ({fork_backend})")
             backend = fork_backend
-        if not backend and session.is_worker:
-            backend = me.get("backend")
-        backend = (backend or default_backend()).lower()
-        if backend not in BACKENDS:
-            raise ValueError(f"backend must be one of {', '.join(BACKENDS)}")
-        be = BACKENDS[backend]
-        if not be.available():
-            raise ValueError(be.missing())
-        if fork and not be.can_fork:
-            raise ValueError(f"{be.label or backend} workers cannot be forked")
-        effort = (effort or "").strip().lower()
-        if model:
-            be.check_model(model)
-        if effort:
-            be.check_effort(model or "", effort)
-
-        if channels is None and session.is_worker:
-            channels = list(me.get("channels", []))
-        chans = [c.lstrip("#").lower() for c in (channels or [])]
-        for c in chans:
-            info = state.get("channels", {}).get(c)
-            if c == MAIN or info is None or info.get("archived"):
-                raise ValueError(f"#{c} is not an open channel (create it first)")
-
-        base_dir = cwd or (me.get("cwd") if session.is_worker else None) or state.get("cwd") or os.getcwd()
-        base_dir = os.path.abspath(os.path.expanduser(base_dir))
-        if not os.path.isdir(base_dir):
-            raise ValueError(f"cwd {base_dir!r} is not a directory")
-
-        added = []
-        for i, worker in enumerate(names):
-            text = brief.strip() + (f"\n\nYour slice: {tasks[i]}" if tasks else "")
-            work_dir, branch = base_dir, ""
-            if ws_mode != "inherit":
-                work_dir, branch = workspace.create(ws_mode, base_dir, swarm.dir, swarm.id, worker)
+        if session.is_worker:  # a helper starts from what the worker that adds it runs on
+            backend = backend or me.get("backend")
+            channels = list(me.get("channels", [])) if channels is None else channels
+            cwd = cwd or me.get("cwd")
+        how = team.setup(state, backend or default_backend(), model, effort, cwd, channels, ws,
+                         worker_limits, fork_session)
+        created = swarm is None
+        if swarm is None:
+            swarm = Swarm.create(title=title, cwd=os.getcwd(), coordinator_backend=default_backend())
+        elif title:
             with swarm.edit() as st:
-                seq = swarm.append(st, session.member, f"@{worker} {text}", chans[0] if chans else MAIN)
-                st["members"][worker] = {
-                    "role": "worker", "backend": backend, "model": model or "", "effort": effort, "cwd": work_dir,
-                    "state": "starting", "brief": text, "brief_seq": seq, "turns": 0,
-                    "last_read_seq": seq, "last_woken_seq": seq, "last_post_seq": 0,
-                    "wake_mode": "mentions", "wait_since": 0, "added": time.strftime("%H:%M:%S"),
-                    "channels": chans, "workspace": ws_mode, "branch": branch,
-                    "parent": session.member if session.is_worker else "",
-                    "fork_session": fork_session or "",
-                    **({"limits": dict(worker_limits)} if worker_limits else {}),
-                }
-            added.append({"name": worker, "brief_seq": seq, "cwd": work_dir, **({"branch": branch} if branch else {})})
-        ensure_daemon(swarm)
+                st["title"] = title
+        briefs = [brief.strip() + (f"\n\nYour slice: {tasks[i]}" if tasks else "") for i in range(len(names))]
+        added = team.add(swarm, names, briefs, how, session.member, session.member if session.is_worker else "")
         boss = session.member
         return _json({
             **(_lessons() if created else {}),
-            "status": "added", "workers": added, "backend": backend, "model": model or "(CLI default)",
+            "status": "added", "workers": added, "backend": how.backend, "model": how.model or "(CLI default)",
             "swarm_id": swarm.id, "worker_access": worker_access(),
             "watch": _cli("watch", swarm), "board": _cli("board", swarm),
             "note": f"Workers are starting with their briefs. Brief them to post @{boss} [done] when finished. "

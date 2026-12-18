@@ -700,3 +700,142 @@ def test_effort_per_harness(tmp_path, monkeypatch):
 
     assert all(be.effort_hint for be in (ClaudeBackend(), CodexBackend(), AgyBackend(), DshBackend()))
     assert "high" in ClaudeBackend().describe("claude", {"model": "m", "effort": "high"})
+
+
+# ---- swarms the user leads from the board ---------------------------------------
+
+
+def _user_swarm(tmp_path, brief=""):
+    from openswarm import team
+    swarm = Swarm.create("chat", cwd=str(tmp_path), coordinator_backend=None)
+    team.add(swarm, ["w"], [brief], team.Setup("fake", cwd=str(tmp_path)), "user", "user")
+    return swarm
+
+
+def test_an_agent_without_a_brief_waits_for_the_user_and_its_answer_reaches_them(tmp_path):
+    swarm = _user_swarm(tmp_path)
+    state = swarm.read_state()
+    assert "coordinator" not in state["members"]
+    joined = swarm.messages(0)[-1]
+    assert joined["agent"] == "openswarm" and "w joined" in joined["text"] and "@" not in joined["text"]
+    daemon = Daemon(swarm, {"fake": FakeBackend(SILENT)})
+    daemon.step()
+    assert not daemon.turns, "without a brief it waits for the user's first post"
+
+    swarm.post("user", "@w hello")
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 1 and not daemon.turns)
+    prompt = (swarm.logs / "w.001.prompt").read_text()
+    assert "The user leads you directly" in prompt and "(none yet: read the board" in prompt
+    reply = swarm.messages(0)[-1]
+    assert reply["agent"] == "w" and reply["text"] == "@user I don't have access to the openswarm tools."
+    assert "last_reply" not in swarm.read_state()["members"]["w"]
+
+
+def test_a_silent_answer_to_the_user_is_posted_and_wakes_no_one(tmp_path):
+    swarm = Swarm.create("t", cwd=str(tmp_path))
+    _add(swarm, "w")
+    _add(swarm, "v")
+    script = 'import json; print(json.dumps({"ok": True, "session": "s", "final": "done, cc @v"}))'
+    daemon = Daemon(swarm, {"fake": FakeBackend(script)})
+    _run_until(daemon, lambda s: all(s["members"][k].get("turns") == 1 for k in "wv") and not daemon.turns)
+    assert swarm.read_state()["members"]["w"]["last_reply"] == "done, cc @v", "the coordinator asked: kept for it"
+    with swarm.edit() as st:
+        st["channels"] = {"ops": {"topic": ""}}
+        st["members"]["w"]["channels"] = ["ops"]
+    swarm.post("user", "@w how is it going?", "ops")
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 2 and not daemon.turns)
+    reply = swarm.messages(0)[-1]
+    assert reply["agent"] == "w" and reply["text"].startswith("@user ") and mentions(reply["text"]) == {"user"}
+    assert reply["channel"] == "ops", "the answer goes where the user asked"
+    assert swarm.read_state()["members"]["w"]["last_reply"] == "done, cc @v", "its coordinator still gets it"
+    daemon.step()
+    assert not daemon.turns, "the posted answer must not wake anyone it mentions"
+
+
+def test_the_user_stops_a_turn_and_the_conversation_is_kept(tmp_path):
+    swarm = _user_swarm(tmp_path, brief="say hi")
+    from openswarm import team
+    backend = FakeBackend(WORKER)
+    daemon = Daemon(swarm, {"fake": backend})
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 1 and not daemon.turns)
+    assert "say hi" in (swarm.logs / "w.001.prompt").read_text()
+    assert swarm.messages(0)[-1]["agent"] == "w"
+
+    backend.script = "import time; time.sleep(60)"
+    swarm.post("user", "@w now something long")
+    daemon.step()
+    assert "w" in daemon.turns and team.stop(swarm, ["w"]) == ["w"]
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 2 and not daemon.turns)
+    member = swarm.read_state()["members"]["w"]
+    assert member["state"] == "waiting" and member["session_ready"] and not member["error"] and not member["stop"]
+    note = swarm.messages(0)[-1]
+    assert note["agent"] == "openswarm" and note["text"].startswith("[stopped]") and not mentions(note["text"])
+
+    backend.script = WORKER
+    swarm.post("user", "@w go on")
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 3 and not daemon.turns)
+    assert (swarm.logs / "w.003.prompt").read_text().startswith("[openswarm] The board has new posts")
+    assert team.stop(swarm, ["w"]) == [], "nothing to stop while it waits"
+
+
+def test_notices_for_an_agent_the_user_leads_say_what_to_do_on_the_board(tmp_path):
+    swarm = _user_swarm(tmp_path)
+    daemon = Daemon(swarm, {"fake": FakeBackend(SILENT)})
+    daemon.warn("w", swarm.read_state()["members"]["w"], "20m")
+    text = swarm.messages(0)[-1]["text"]
+    assert text.startswith("@user [stalled]") and "Stop it on the board" in text and "swarm{" not in text
+
+
+def test_stop_daemon_waits_for_it_to_exit(tmp_path):
+    from openswarm.daemon import daemon_running, stop_daemon
+    swarm = Swarm.create("t", cwd=str(tmp_path))
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import os, sys, time\nfrom openswarm.store import try_lock\nfrom pathlib import Path\n"
+        "d = Path(sys.argv[1]); lock = try_lock(d / 'daemon.lock')\n"
+        "(d / 'daemon.pid').write_text(str(os.getpid())); time.sleep(60)"), str(swarm.dir)])
+    try:
+        deadline = time.time() + 10
+        while not daemon_running(swarm) and time.time() < deadline:
+            time.sleep(0.1)
+        assert daemon_running(swarm)
+        assert stop_daemon(swarm, timeout=10) and not daemon_running(swarm)
+    finally:
+        holder.kill()
+
+
+def test_a_trashed_swarm_leaves_the_list_and_old_trash_is_purged(tmp_path):
+    from openswarm.store import TRASH_DAYS, home
+    old = home() / "trash" / "20200101-000000-aaaaaa"
+    old.mkdir(parents=True)
+    os.utime(old, (time.time() - (TRASH_DAYS + 1) * 86400,) * 2)
+    swarm = Swarm.create("t", cwd=str(tmp_path))
+    target = swarm.trash()
+    assert target.parent == home() / "trash" and (target / "state.json").exists()
+    assert not swarm.dir.exists() and Swarm.list_all() == [] and not old.exists()
+
+
+def test_a_first_turn_the_user_stops_says_it_starts_over(tmp_path):
+    from openswarm import team
+    swarm = _user_swarm(tmp_path, brief="long job")
+    daemon = Daemon(swarm, {"fake": FakeBackend("import time; time.sleep(60)")})
+    daemon.step()
+    team.stop(swarm, ["w"])
+    _run_until(daemon, lambda s: s["members"]["w"].get("turns") == 1 and not daemon.turns)
+    assert "no conversation yet" in swarm.messages(0)[-1]["text"]
+
+
+def test_a_stopped_turn_left_by_a_dead_daemon_is_not_resumed(tmp_path):
+    swarm = _user_swarm(tmp_path, brief="x")
+    swarm.update_member("w", state="working", pid=None, stop=True)
+    Daemon(swarm, {"fake": FakeBackend(SILENT)}).recover()
+    member = swarm.read_state()["members"]["w"]
+    assert member["state"] == "waiting" and not member["interrupted"] and not member["stop"]
+
+
+def test_a_deleted_swarm_gets_no_daemon(tmp_path):
+    from openswarm.daemon import Daemon as D
+    swarm = Swarm.create("t", cwd=str(tmp_path))
+    gone = Swarm(swarm.dir)
+    swarm.trash()
+    D(gone).run()
+    assert not gone.dir.exists(), "a daemon for a deleted swarm must not recreate its folder"

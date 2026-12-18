@@ -413,3 +413,101 @@ def test_effort_in_add_model_and_status(env, monkeypatch):
     assert swarm.read_state()["members"]["d"]["effort"] == "high"
     d = [m for m in call(coord, "swarm", action="status")["members"] if m["name"] == "d"][0]
     assert d["model"] == "p/m" and d["effort"] == "high"
+
+
+# ---- swarms the user leads from the board ---------------------------------------
+
+
+def test_the_user_starts_a_swarm_and_adds_agents(env):
+    from openswarm import user
+    with pytest.raises(ValueError, match="does not exist"):
+        user.create("", str(env / "nowhere"), {"name": "a", "backend": "claude"})
+    with pytest.raises(ValueError, match="backend must be one of"):
+        user.create("", str(env), {"name": "a", "backend": "nope"})
+    with pytest.raises(ValueError, match="name must be"):
+        user.create("", str(env), {"name": "user", "backend": "claude"})
+    assert Swarm.list_all() == [], "a failed check creates nothing"
+
+    made = user.create("", str(env), {"name": "chat", "backend": "claude", "model": "sonnet", "effort": "high"})
+    swarm = Swarm.find(made["swarm_id"])
+    state = swarm.read_state()
+    assert made["title"] == "chat · sonnet" and state["cwd"] == str(env) and set(state["members"]) == {"chat"}
+    chat = state["members"]["chat"]
+    assert (chat["state"], chat["parent"], chat["model"], chat["effort"]) == ("waiting", "user", "sonnet", "high")
+    assert chat["wait_since"] == chat["brief_seq"] == 1
+
+    user.add(swarm, {"name": "Helper", "backend": "codex", "brief": "summarize the README"})
+    helper = swarm.read_state()["members"]["helper"]
+    assert helper["state"] == "starting" and helper["parent"] == "user"
+    brief = swarm.messages(0)[-1]
+    assert brief["agent"] == "user" and brief["text"] == "@helper summarize the README"
+    with pytest.raises(ValueError, match="already taken"):
+        user.add(swarm, {"name": "helper", "backend": "codex"})
+    with pytest.raises(ValueError, match="cwd"):
+        user.add(swarm, {"name": "x", "backend": "codex", "cwd": str(env / "nowhere")})
+
+    assert user.stop(swarm, "chat") == {"stopped": False}
+    user.kill(swarm, "helper")
+    assert swarm.read_state()["members"]["helper"]["state"] == "killed"
+    with pytest.raises(LookupError):
+        user.kill(swarm, "helper")
+    with pytest.raises(LookupError):
+        user.stop(swarm, "ghost")
+
+
+def test_an_agent_the_user_adds_to_a_led_swarm_reports_to_the_user(env):
+    from openswarm import user
+    mcp = server_mod.build_server()
+    call(mcp, "swarm", action="add", name="w", brief="work", title="job")
+    swarm = Swarm.find(mcp.swarm_id)
+    user.add(swarm, {"name": "side", "backend": "claude", "brief": "look into X"})
+    post = swarm.messages(0)[-1]
+    assert post["text"].endswith("fyi @coordinator") and swarm.read_state()["members"]["side"]["parent"] == "user"
+    user.add(swarm, {"name": "quiet", "backend": "claude"})
+    assert swarm.messages(0)[-1]["text"].endswith("fyi @coordinator")
+
+
+def test_a_coordinator_takes_over_a_swarm_the_user_started(env):
+    from openswarm import user
+    made = user.create("research", str(env), {"name": "chat", "backend": "claude"})
+    sid = made["swarm_id"]
+    mcp = server_mod.build_server()
+    for tool, args in (("swarm", {"action": "status"}), ("post_message", {"text": "hi"}), ("read_board", {})):
+        with pytest.raises(Exception, match="has no coordinator.*resume"):
+            asyncio.run(mcp.call_tool(tool, {"swarm_id": sid, **args}))
+
+    out = call(mcp, "swarm", action="resume", swarm_id=sid)
+    assert "You now lead this swarm" in out["note"]
+    state = Swarm.find(sid).read_state()
+    assert state["members"]["coordinator"]["role"] == "coordinator"
+    assert state["members"]["chat"]["parent"] == ""
+    notice = Swarm.find(sid).messages(0)[-1]
+    assert notice["agent"] == "openswarm" and notice["text"].endswith("fyi @all")
+    assert "now leads" not in call(mcp, "swarm", action="resume", swarm_id=sid).get("note", "")
+    mcp.swarm_id = sid
+    assert call(mcp, "post_message", text="@chat carry on")["wakes"] == ["chat"]
+
+
+def test_the_user_deletes_a_swarm(env, monkeypatch):
+    from openswarm import team, user
+    made = user.create("tmp", str(env), {"name": "chat", "backend": "claude", "brief": "hi"})
+    swarm = Swarm.find(made["swarm_id"])
+    started = []
+    monkeypatch.setattr(team, "ensure_daemon", lambda s: started.append(s.id))
+    out = user.delete(swarm)
+    assert started == [], "deleting must not start a daemon that would race the move"
+    assert out["deleted"] == made["swarm_id"] and not swarm.dir.exists()
+    assert Swarm.list_all() == []
+    with pytest.raises(LookupError):
+        Swarm.find(made["swarm_id"])
+
+
+def test_a_new_swarm_is_created_only_when_its_first_worker_checks_out(env):
+    mcp = server_mod.build_server()
+    with pytest.raises(Exception, match="workspace must be"):
+        asyncio.run(mcp.call_tool("swarm", {"action": "add", "swarm_id": "new", "title": "job", "name": "w",
+                                            "brief": "b", "workspace": "bogus"}))
+    with pytest.raises(Exception, match="backend must be"):
+        asyncio.run(mcp.call_tool("swarm", {"action": "add", "swarm_id": "new", "title": "job", "name": "w",
+                                            "brief": "b", "backend": "nope"}))
+    assert Swarm.list_all() == []

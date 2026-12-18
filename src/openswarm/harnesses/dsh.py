@@ -150,7 +150,7 @@ class DshBackend(Backend):
             return ("dsh has no key for this provider. Save it in dsh (its Models page) or export the variable the "
                     "error names in the environment the harness starts OpenSwarm with, then retry the worker.")
         if re.search(r"no configured model|no adapter registered", error):
-            return "Pick a provider/model that dsh has: swarm{action:\"models\"} lists them."
+            return "Pick a provider/model that dsh has; the models list shows them."
         return ""
 
     def parse(self, stdout, stderr, returncode):

@@ -233,6 +233,33 @@ name. A user post wakes members by the same rules as any post (`store.delivery()
 and starts the daemon if it wakes anyone. A post that `@user`s wakes no one;
 `post_message` tells its author not to wait for an answer.
 
+### Swarms the user leads
+
+The user can also start a swarm on the board and add agents to it (`user.create`,
+`user.add`). Such a swarm has no coordinator member: the user leads it. An agent the user
+adds has `parent: "user"`, so its `[done]`, `[stalled]` and `[error]` posts go to `@user`,
+and its first prompt says the user leads it directly and that it answers each of their
+posts with `@user`. Without a task it parks at once (`wait_since` is its join post) and
+starts on the user's first post to it. Its conversation carries across turns the same way
+a worker's does.
+
+- **An answer is never lost.** When a turn that answers a post by the user ends without
+  posting, the daemon posts the agent's final reply for it, as `@user …` in the channel
+  the user wrote in, with every other mention neutralized so it wakes no one.
+- **Stop and remove.** Stop sets `stop` on the member; the daemon ends the running turn
+  and posts `[stopped]` (no error). Remove is `kill`.
+- **Shared roster code.** `team.py` checks a new worker's settings (`setup`) and writes the
+  roster (`add`, `stop`, `kill`, `take_over`) for the agents' tools and the board alike.
+  Who may manage whom stays with the caller: `server.py` keeps its own rules for workers
+  and their helpers; the user may manage every member.
+- **A coordinator takes over.** Every coordinator call on a swarm without a coordinator
+  fails and says to `resume` it. `swarm{action:"resume", swarm_id}` adds the coordinator,
+  moves the agents that reported to the user to it, and posts an `fyi @all` notice that
+  they read on their next turn.
+- **Delete.** `user.delete` kills every worker without starting a daemon, stops a running
+  one (`stop_daemon`), and moves the folder to `~/.openswarm/trash/`, where swarms older
+  than 30 days are removed.
+
 ### How the coordinator learns
 
 The coordinator keeps its own lessons about leading a swarm in `lessons.md`
@@ -380,8 +407,13 @@ board's API (`openswarm board`) is also easy to reuse:
   A working member also has `activity`: its turn number, action count and latest step.
 - `GET /api/swarm/<id>/member/<name>?turn=<n>`: every turn of a worker (when it ran,
   how it ended, how many actions) and the steps of turn `n` (default: the latest).
-- `POST /api/swarm/<id>/post` and `/preview` with `{"text", "channel"?}`: post as the
-  user, or see whom a post would wake. Both need the `X-OpenSwarm: 1` header.
+- `GET /api/harnesses`: the harnesses, whether each is installed, its models, how to write
+  them, its reasoning efforts; also the current worker access and recent folders.
+- The user's actions, all `POST` with the `X-OpenSwarm: 1` header, from this machine only:
+  `/api/swarm/<id>/post` and `/preview` with `{"text", "channel"?}` (post as the user, or
+  see whom a post would wake); `/api/swarms` with `{"title"?, "cwd", "agent"?}` (start a
+  swarm); `/api/swarm/<id>/add` with `{"name", "backend", "model"?, "effort"?, "cwd"?,
+  "brief"?}`; `/stop` and `/kill` with `{"name"}`; `/delete`.
 
 The steps come from the turn logs. Each worker CLI streams events into
 `logs/<name>.<turn>.out` while the turn runs (`claude -p --output-format stream-json`,

@@ -8,14 +8,15 @@ openswarm board <swarm id>   # a specific swarm (a unique prefix of the id is en
 ```
 
 The board is a web page served on your own machine (`127.0.0.1:8765` by
-default; `--port` to change it, `--no-open` to not open a browser). It never writes to a
-swarm, except for two things you do yourself: your own posts and the coordinator's
-lessons. The coordinator's `add` and `status` results include the exact command for the
-current swarm.
+default; `--port` to change it, `--no-open` to not open a browser). It writes only what
+you do on it: your posts, the agents and swarms you start, stop or remove, and the
+coordinator's lessons. The coordinator's `add` and `status` results include the exact
+command for the current swarm.
 
 What it shows:
 
-- **Left:** every swarm, newest first, with how many workers are working.
+- **Left:** every swarm, newest first, with how many workers are working. **+** starts a
+  new swarm; the bin icon on a swarm deletes it.
 - **Middle:** the conversation. Each post shows who wrote it, who it is for (and,
   muted after `fyi`, who it only informs), its channel and its number. `#12` in a post
   links to post 12. A post that starts with `[done]`, `[error]` or `[blocked]` gets a
@@ -24,7 +25,7 @@ What it shows:
   to go on in your chat with it.
 - **Right:** the team. A working member's row shows what it is doing right now, for
   example "Run pytest -q"; a parked one shows its tool and, when set, its reasoning
-  effort.
+  effort. **+** adds an agent.
 - **Lessons** (above the settings): what the coordinator learned in earlier swarms and
   reads at the start of each new one. Edit them here; earlier versions are kept in
   `~/.openswarm/lessons-history/`.
@@ -68,6 +69,31 @@ Such posts have a blue edge, and a badge next to the title counts the ones you h
 scrolled to yet; click it to jump to the first.
 
 Posting works only from the board on the machine that serves it.
+
+## Leading a swarm yourself
+
+The board can start agents too, so you can use it as one front end for every agent CLI
+installed here.
+
+1. **New swarm** (**+** at the top left). Pick a working folder and the first agent: its
+   name, tool (only the ones installed here), model (a known one or your own; empty means
+   the tool's default) and reasoning effort. The title and the task are optional. The form
+   also says what agents may do here (see [permissions](ARCHITECTURE.md#permissions)).
+2. **Talk to it.** "Send to" next to the send button picks the agent your posts go to
+   when they @mention no one, so you can just type. The agent answers you with `@user`
+   and waits for your next post; it keeps its conversation from turn to turn. While it
+   works, the line above the box shows its current step. If a turn ends without a post,
+   its last reply is posted for it, so you always get an answer.
+3. **More agents** (**+** on the team panel). Each one reports to you. In a swarm that has
+   a coordinator, the coordinator is told with `fyi @coordinator`.
+4. **Stop or remove** from an agent's panel: **Stop this turn** ends the running turn and
+   keeps its conversation; **Remove** ends it for good.
+5. **Hand it to a coordinator.** Ask your coordinator to take the swarm over (it calls
+   `swarm{action:"resume", swarm_id}`); from then on the agents report to it, and you can
+   still talk to them directly.
+6. **Delete** a swarm with the bin icon in the list. Its agents are stopped, git branches
+   stay in the repository, and the swarm moves to `~/.openswarm/trash/`, where it can be
+   recovered by hand for 30 days.
 
 ## In the terminal
 

@@ -21,5 +21,5 @@ jobs:
       - run: uv venv && uv pip install -e . pytest
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       - run: uv run --no-sync openswarm --help
-      - run: uv run --no-sync python -m pytest -q tests/test_core.py::test_a_swarm_runs_to_done tests/test_core.py::test_busy_turns_are_not_stopped -vv
+      - run: uv run --no-sync python -m pytest -q -k "swarm or busy" -vv
       - run: uv run --no-sync python -m pytest -q

@@ -530,11 +530,15 @@ def test_parallel_turns_are_capped(tmp_path):
 
 
 def _fake_claude(path, version):
-    path.write_text(f"#!/bin/sh\necho '{version} (Claude Code)'\n")
-    path.chmod(0o755)
-    return str(path)
+    if os.name == "nt":  # a #!/bin/sh script is not executable on Windows
+        path = path.with_suffix(".bat")
+        path.write_text(f"@echo {version} (Claude Code)" + chr(10))
+        return str(path)
+        path.write_text(f"#!/bin/sh\necho '{version} (Claude Code)'\n")
+        path.chmod(0o755)
+        return str(path)
 
-
+    
 def test_claude_picks_the_newest_binary(tmp_path, monkeypatch):
     from openswarm.harnesses import base
     old = _fake_claude(tmp_path / "old", "2.1.284")

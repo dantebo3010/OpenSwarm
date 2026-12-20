@@ -176,7 +176,7 @@ class Watch:
         """``("warn", quiet-for)``, ``("recovered", "")``, ``("stop", reason)`` or None."""
         cap = limits["max_minutes"] * 60
         if cap and now - self.started > cap:
-            print('DIAG stop idle', now - self.last_active, 'age', now - self.started, 'cpu', self.cpu, 'offset', self.out_read, flush=True); return "stop", f"the turn ran longer than {span(cap)} (max_minutes {limits['max_minutes']})"
+            return "stop", f"the turn ran longer than {span(cap)} (max_minutes {limits['max_minutes']})"
         idle = now - self.last_active
         stalled = bool(limits["stall_minutes"]) and idle >= limits["stall_minutes"] * 60
         if self.warned_at is not None and not stalled:
@@ -186,9 +186,9 @@ class Watch:
             return None
         if self.warned_at is None:
             self.warned_at = now
-            print('DIAG warn idle', now - self.last_active, 'age', now - self.started, 'cpu', self.cpu, 'offset', self.out_read, flush=True); return "warn", span(idle)
+            return "warn", span(idle)
         if now - self.warned_at > limits["grace_minutes"] * 60:
-            print('DIAG stop idle', now - self.last_active, 'age', now - self.started, 'cpu', self.cpu, 'offset', self.out_read, flush=True); return "stop", (f"no output and no CPU use for {span(idle)} (stall_minutes {limits['stall_minutes']}, "
+            return "stop", (f"no output and no CPU use for {span(idle)} (stall_minutes {limits['stall_minutes']}, "
                             f"grace_minutes {limits['grace_minutes']})")
         return None
 

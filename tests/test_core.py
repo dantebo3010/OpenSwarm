@@ -455,12 +455,12 @@ def test_busy_turns_are_not_stopped(tmp_path, monkeypatch):
     swarm = Swarm.create("t", cwd=str(tmp_path))
     for name in ("printer", "spinner"):
         _add(swarm, name)
-        _limits(swarm, name, stall_minutes=2 / 60, grace_minutes=1 / 60)  # quiet for 2 s would be a stall
+        _limits(swarm, name, stall_minutes=6 / 60, grace_minutes=3 / 60)  # quiet for 6 s would be a stall; room for slow Windows process startup
     backends = {"fake": FakeBackend(PRINTING), "spin": FakeBackend(SPINNING)}
     with swarm.edit() as st:
         st["members"]["spinner"]["backend"] = "spin"
     daemon = Daemon(swarm, backends)
-    deadline = time.time() + 6
+    deadline = time.time() + 12
     while time.time() < deadline:
         daemon.step()
         time.sleep(0.1)

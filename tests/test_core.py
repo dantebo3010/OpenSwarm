@@ -80,7 +80,7 @@ class FakeBackend(Backend):
         return True
 
     def launch(self, member, server, swarm_dir):
-        return Launch([sys.executable, "-c", self.script, str(swarm_dir), member["name"]], {})
+        return Launch([sys.executable, "-c", self.script, str(swarm_dir), member["name"]], dict(os.environ))  # like real backends; an empty env breaks python.exe on Windows
 
     def parse(self, stdout, stderr, returncode):
         if not stdout.strip():

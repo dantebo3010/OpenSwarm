@@ -97,7 +97,7 @@ def _shorten(text: str, cwd: str) -> str:
     return text
 
 def _label(kind: str, inp: Any, cwd: str) -> str:
-    if not isinstance(inp, dict)    
+    if not isinstance(inp, dict):    
         return _short(inp) if isinstance(inp, str) and kind != "post" else ""
     for key in ("file_path", "path", "notebook_path", "filePath", "file"):
         if isinstance(inp.get(key), str) and inp[key]:

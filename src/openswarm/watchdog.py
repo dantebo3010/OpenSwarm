@@ -226,7 +226,7 @@ def _windows_group_cpu() -> dict[int, float]:
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.c_void_p] * 4
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
         if not snapshot or snapshot == ctypes.c_void_p(-1).value:
             return {}
         parents: dict[int, int] = {}

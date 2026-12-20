@@ -104,7 +104,7 @@ def cpu_seconds(text: str) -> float:
 def group_cpu() -> dict[int, float]:
     """CPU seconds used so far by each process group (a turn leads its own group)."""
     if os.name == "nt":
-        return {}
+        return _windows_group_cpu()
     try:
         out = subprocess.run(["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -191,3 +191,86 @@ class Watch:
             return "stop", (f"no output and no CPU use for {span(idle)} (stall_minutes {limits['stall_minutes']}, "
                             f"grace_minutes {limits['grace_minutes']})")
         return None
+
+def _windows_group_cpu() -> dict[int, float]:
+    """CPU seconds per process tree on Windows, keyed by each tree's root pid.
+
+    Windows has no POSIX process groups to sum with ``ps``; a turn leads its
+    process tree, so sum every pid's descendants into it and the caller looks
+    up the turn's pid. Parent links come from a Toolhelp snapshot and CPU
+    times from GetProcessTimes (FILETIME counts 100 ns units).
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+        return {}
+    parents: dict[int, int] = {}
+    try:
+        entry = ProcessEntry()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    own: dict[int, float] = {}
+    for pid in parents:
+        # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            continue
+        try:
+            created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if kernel32.GetProcessTimes(
+                handle,
+                ctypes.byref(created),
+                ctypes.byref(exited),
+                ctypes.byref(kernel),
+                ctypes.byref(user),
+            ):
+                ticks = (
+                    (kernel.dwHighDateTime << 32)
+                    + kernel.dwLowDateTime
+                    + (user.dwHighDateTime << 32)
+                    + user.dwLowDateTime
+                )
+                own[pid] = ticks / 10_000_000
+        finally:
+            kernel32.CloseHandle(handle)
+    children: dict[int, list[int]] = {}
+    for pid, parent in parents.items():
+        children.setdefault(parent, []).append(pid)
+    totals: dict[int, float] = {}
+
+    def total(pid: int, seen: set[int]) -> float:
+        if pid in totals:
+            return totals[pid]
+        if pid in seen:  # a reused pid can make the parent links cyclic
+            return 0.0
+        seen.add(pid)
+        totals[pid] = own.get(pid, 0.0) + sum(
+            total(child, seen) for child in children.get(pid, [])
+        )
+        return totals[pid]
+
+    return {pid: total(pid, set()) for pid in own}

@@ -21,6 +21,6 @@ jobs:
       - run: uv venv && uv pip install -e . pytest
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       - run: uv run --no-sync openswarm --help
-      - run: uv run --no-sync python -c "import subprocess,sys,time;from openswarm.watchdog import group_cpu;p=subprocess.Popen([sys.executable,'-c','while True: pass']);time.sleep(1);a=group_cpu();time.sleep(1);b=group_cpu();print('DIAG pid',p.pid,'a',a.get(p.pid),'b',b.get(p.pid),'n',len(a),len(b));p.kill()"
+      - run: uv run --no-sync python -c "import subprocess,sys,time;from openswarm.watchdog import group_cpu;p=subprocess.Popen([sys.executable,'-c','[x for x in iter(int,1)]']);time.sleep(1);a=group_cpu();time.sleep(1);b=group_cpu();print('DIAG pid',p.pid,'a',a.get(p.pid),'b',b.get(p.pid),'n',len(a),len(b));p.kill()"
       - run: uv run --no-sync python -m pytest -q -k busy -vv
       - run: uv run --no-sync python -m pytest -q

@@ -10,6 +10,7 @@ from openswarm.harnesses import (PROMPT_ARG, AgyBackend, Backend, ClaudeBackend,
                                   TurnResult)
 from openswarm.daemon import Daemon
 from openswarm.store import Swarm, addressed_to, mentions, wake_trigger
+from openswarm.windows_cpu import _children
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +81,8 @@ class FakeBackend(Backend):
         return True
 
     def launch(self, member, server, swarm_dir):
-        return Launch([sys.executable, "-c", self.script, str(swarm_dir), member["name"]], dict(os.environ))  # like real backends; an empty env breaks python.exe on Windows
+        # Like real backends; an empty env breaks python.exe on Windows
+        return Launch([sys.executable, "-c", self.script, str(swarm_dir), member["name"]], dict(os.environ))
 
     def parse(self, stdout, stderr, returncode):
         if not stdout.strip():
@@ -538,7 +540,16 @@ def _fake_claude(path, version):
     path.chmod(0o755)
     return str(path)
 
-    
+
+
+def test_children_ignores_a_reused_parent_pid():
+    # 30's parent pid 10 was reused by a process created after 30, so 30
+    # is not its child; 11 was created after 10, and 12's parent is unknown.
+    parents = {11: 10, 30: 10, 12: 99}
+    created = {10: 100, 11: 110, 30: 50}
+    assert _children(parents, created) == {10: [11], 99: [12]}
+
+
 def test_claude_picks_the_newest_binary(tmp_path, monkeypatch):
     from openswarm.harnesses import base
     old = _fake_claude(tmp_path / "old", "2.1.284")

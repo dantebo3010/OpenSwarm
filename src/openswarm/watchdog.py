@@ -104,7 +104,8 @@ def cpu_seconds(text: str) -> float:
 def group_cpu() -> dict[int, float]:
     """CPU seconds used so far by each process group (a turn leads its own group)."""
     if os.name == "nt":
-        from openswarm.windows_cpu import windows_group_cpu; return windows_group_cpu()
+        from openswarm.windows_cpu import windows_group_cpu
+        return windows_group_cpu()
     try:
         out = subprocess.run(["ps", "-A", "-o", "pgid=,time="], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
@@ -191,4 +192,3 @@ class Watch:
             return "stop", (f"no output and no CPU use for {span(idle)} (stall_minutes {limits['stall_minutes']}, "
                             f"grace_minutes {limits['grace_minutes']})")
         return None
-

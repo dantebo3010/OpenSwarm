@@ -92,9 +92,7 @@ def windows_group_cpu() -> dict[int, float]:
                 own[pid] = ticks / 10_000_000
         finally:
             kernel32.CloseHandle(handle)
-    children: dict[int, list[int]] = {}
-    for pid, parent in parents.items():
-        children.setdefault(parent, []).append(pid)
+    children = _children(parents, created_times)
     totals: dict[int, float] = {}
 
     def total(pid: int, seen: set[int]) -> float:

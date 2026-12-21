@@ -27,6 +27,27 @@ class _ProcessEntry(ctypes.Structure):
     ]
 
 
+def _ticks(time: wintypes.FILETIME) -> int:
+    return (time.dwHighDateTime << 32) + time.dwLowDateTime
+
+
+def _children(parents: dict[int, int],
+              created: dict[int, int]) -> dict[int, list[int]]:
+    """Child pids per parent, without links a reused pid faked.
+
+    Windows reuses pids, and a process keeps its dead parent's pid, so
+    that pid may now name a younger, unrelated process. A real child is
+    created after its parent, so a supposed child older than the process
+    now holding the parent pid is not its child.
+    """
+    children: dict[int, list[int]] = {}
+    for pid, parent in parents.items():
+        if pid in created and parent in created and created[pid] < created[parent]:
+            continue
+        children.setdefault(parent, []).append(pid)
+    return children
+
+
 def windows_group_cpu() -> dict[int, float]:
     """CPU seconds per process tree, keyed by each tree's root pid."""
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -52,6 +73,7 @@ def windows_group_cpu() -> dict[int, float]:
     finally:
         kernel32.CloseHandle(snapshot)
     own: dict[int, float] = {}
+    created_times: dict[int, int] = {}
     for pid in parents:
         handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
         if not handle:
@@ -65,12 +87,8 @@ def windows_group_cpu() -> dict[int, float]:
                 ctypes.byref(kernel),
                 ctypes.byref(user),
             ):
-                ticks = (
-                    (kernel.dwHighDateTime << 32)
-                    + kernel.dwLowDateTime
-                    + (user.dwHighDateTime << 32)
-                    + user.dwLowDateTime
-                )
+                created_times[pid] = _ticks(created)
+                ticks = _ticks(kernel) + _ticks(user)
                 own[pid] = ticks / 10_000_000
         finally:
             kernel32.CloseHandle(handle)

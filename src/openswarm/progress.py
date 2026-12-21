@@ -76,7 +76,7 @@ def _roots(cwd: str) -> list[str]:
 def _spellings(root: str) -> tuple[str, ...]:
     # A Windows cwd uses backslashes, but CLIs log paths with either separator
     spellings = {root, root.replace("\\", "/"), root.replace("/", "\\")}
-    return tuple(s + sep for s in spellings for sep in ("/", "\"))
+    return tuple(s + sep for s in spellings for sep in ("/", "\\"))
 
 
 def _rel(path: str, cwd: str) -> str:
